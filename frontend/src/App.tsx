@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { renderVideo } from "./videoRenderer";
 import { assembleVideo } from "./assembleVideo";
-import { planShots, type ShotPlan } from "./shotPlanner";
+import { planShots, type ShotPlan, type Workflow } from "./shotPlanner";
 import { produceShots, type Production } from "./productionController";
 
 type SceneLocation = { address: string; placeId: string; lat: number; lng: number; approximate: boolean; mapsUrl: string };
@@ -31,6 +31,7 @@ export default function App() {
     finally { setLocating(false); }
   };
   const [prompt, setPrompt] = useState("");
+  const [workflow, setWorkflow] = useState<Workflow>("broll");
   const sceneBrief = [location ? `B-roll scene location: ${location.address}. Coordinates: ${location.lat}, ${location.lng}.` : "", locationNotes ? `Location appearance supplied by creator: ${locationNotes}.` : "", prompt].filter(Boolean).join("\n");
 
   const [shotPlan, setShotPlan] = useState<ShotPlan | null>(savedProduction?.plan || null);
@@ -69,7 +70,7 @@ export default function App() {
       const response = await axios.post(
         "/api/generate",
         {
-          prompt: sceneBrief.slice(0,3000),
+          prompt: (`Production workflow: ${workflow}.\n` + sceneBrief).slice(0,3000),
         }
       );
 
@@ -191,7 +192,7 @@ export default function App() {
           B-roll studio · Real places. Your creative vision.
         </p>
 
-        <nav aria-label="Production workflow" className="flex flex-wrap gap-3 mb-6 text-sm text-cyan-300"><a href="#brief">01 Brief</a><a href="#direction">02 Direction</a><a href="#footage">03 Generate</a><a href="#edit">04 Assemble</a></nav><h2 id="brief" className="text-xl font-semibold mb-3">Tell your story</h2><textarea
+        <nav aria-label="Production workflow" className="flex flex-wrap gap-3 mb-6 text-sm text-cyan-300"><a href="#brief">01 Brief</a><a href="#direction">02 Direction</a><a href="#footage">03 Generate</a><a href="#edit">04 Assemble</a></nav><h2 id="brief" className="text-xl font-semibold mb-3">Tell your story</h2><label htmlFor="workflow" className="block mb-2">Production workflow</label><select id="workflow" value={workflow} disabled={producing || cinematicBusy || loading} onChange={e => { setWorkflow(e.target.value as Workflow); setShotPlan(null); setApprovedCost(false); }} className="w-full bg-zinc-800 p-3 rounded-lg mb-3"><option value="broll">B-roll</option><option value="commercial">Commercial</option><option value="music">Music video (supplied lyrics and mood)</option><option value="film">Script to video (scene planning)</option><option value="narration">Voiceover to video (supplied transcript)</option></select><textarea
           value={prompt}
           aria-label="Production brief" maxLength={3000} disabled={producing || cinematicBusy} onChange={(e) => { setPrompt(e.target.value); setShotPlan(null); setApprovedCost(false); }}
           placeholder="Describe the B-roll you need: mood, subject, lighting and camera movement..."
@@ -216,7 +217,7 @@ export default function App() {
         <section id="direction" className="mt-5 border border-zinc-700 rounded-xl p-4" aria-label="B-roll shot board">
           <h2 className="text-xl font-semibold">B-roll shot board</h2>
           <p className="text-zinc-400 text-sm mt-2">Turn one idea into a sequence with consistent characters, settings and camera direction. Planning does not generate paid footage.</p>
-          <button className="w-full mt-3 bg-indigo-500 text-white py-3 rounded-lg font-bold disabled:opacity-50" disabled={(!prompt.trim() && !location) || (!!location && !locationConfirmed) || producing || cinematicBusy} onClick={() => { try { setShotPlan(planShots(sceneBrief.slice(0,3000), 8)); setProduction(null); localStorage.removeItem("bnm-production-v1"); setActiveShot(0); setApprovedCost(false); } catch (e) { setCinematicStatus(e instanceof Error ? e.message : "Planning failed"); } }}>Plan my B-roll · Free</button>
+          <button className="w-full mt-3 bg-indigo-500 text-white py-3 rounded-lg font-bold disabled:opacity-50" disabled={(!prompt.trim() && !location) || (!!location && !locationConfirmed) || producing || cinematicBusy} onClick={() => { try { setShotPlan(planShots(sceneBrief.slice(0,3000), workflow === "broll" ? 8 : 4, workflow)); setProduction(null); localStorage.removeItem("bnm-production-v1"); setActiveShot(0); setApprovedCost(false); } catch (e) { setCinematicStatus(e instanceof Error ? e.message : "Planning failed"); } }}>Plan my shots · Free</button>
           {shotPlan && <div className="mt-4"><p className="text-sm">Continuity: {shotPlan.continuity}</p><p className="text-sm mt-2">Planned runtime: {shotPlan.totalSeconds} seconds</p><label className="block mt-3" htmlFor="shot-select">Select shot to generate</label><select id="shot-select" className="w-full bg-zinc-800 p-2 rounded-lg mt-1" value={activeShot} onChange={e => { setActiveShot(Number(e.target.value)); setApprovedCost(false); }}>{shotPlan.shots.map((shot,i) => <option value={i} key={shot.id}>{shot.title}: {shot.camera}</option>)}</select><label className="block mt-3" htmlFor="shot-prompt">Shot direction</label><textarea id="shot-prompt" maxLength={1500} disabled={producing || cinematicBusy} className="w-full h-48 bg-zinc-800 p-3 rounded-lg mt-2" value={shotPlan.shots[activeShot].prompt} onChange={e => { setShotPlan({ ...shotPlan, shots: shotPlan.shots.map((shot, i) => i === activeShot ? {...shot, prompt: e.target.value} : shot) }); setApprovedCost(false); }} /></div>}
         </section>
         <button
