@@ -25,9 +25,14 @@ jobs:
       - run: npm run build
       - name: Install repository-pinned Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: Verify actual browser recording and playable export
+      - name: Install FFmpeg for fixture generation
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - name: Verify local recording, playable export, and sequence assembly
         run: |
+          set -euo pipefail
           npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/brandnmotion-vite.log 2>&1 &
+          vite_pid=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then cat /tmp/brandnmotion-vite.log; fi; kill "$vite_pid" 2>/dev/null || true; exit "$status"' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:5173/ >/dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:5173/ >/dev/null
           node --input-type=module <<'JS'
@@ -63,16 +68,10 @@ jobs:
           }
           JS
 
-      - name: Install FFmpeg for fixture generation
-        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
-      - name: Verify sequencing transitions soundtrack and final export
-        run: |
+          echo 'Recording probe passed; testing sequence transitions and soundtrack'
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=red:s=320x180:r=30 -t 2 -c:v libvpx -b:v 400k /tmp/scene1.webm
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=blue:s=320x180:r=30 -t 2 -c:v libvpx -b:v 400k /tmp/scene2.webm
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=440:sample_rate=44100 -t 5 /tmp/music.wav
-          npm run dev -- --host 127.0.0.1 --port 5174 --strictPort > /tmp/brandnmotion-editor.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:5174/ >/dev/null && break; sleep 1; done
-          curl -fsS http://127.0.0.1:5174/ >/dev/null
           node --input-type=module <<'JS'
           import { chromium } from 'playwright';
           const browser = await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
@@ -80,7 +79,7 @@ jobs:
             const page = await browser.newPage();
             const errors = [];
             page.on('pageerror', e => errors.push(e.message));
-            await page.goto('http://127.0.0.1:5174/');
+            await page.goto('http://127.0.0.1:5173/');
             await page.getByLabel('Video clips').setInputFiles(['/tmp/scene1.webm','/tmp/scene2.webm']);
             await page.locator('#soundtrack').setInputFiles('/tmp/music.wav');
             await page.getByRole('button',{name:'Stitch clips and export movie'}).click();
