@@ -2,7 +2,13 @@ name: Video rendering smoke test
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - '.github/workflows/video-render-smoke.yml'
+      - 'frontend/**'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -13,16 +19,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: '24'
           package-manager-cache: false
-      - run: npm install
+      - run: npm install --no-audit --no-fund
       - run: npm run build
-      - run: npm install --no-save playwright@1.58.2
-      - run: npx playwright install --with-deps chromium
-      - name: Verify actual browser recording and playable export
+      - name: Install repository-pinned Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Install FFmpeg for fixture generation
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - name: Verify local recording, playable export, and sequence assembly
         run: |
-          npm run dev -- --host 127.0.0.1 > /tmp/brandnmotion-vite.log 2>&1 &
-          sleep 5
+          set -euo pipefail
+          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/brandnmotion-vite.log 2>&1 &
+          vite_pid=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then cat /tmp/brandnmotion-vite.log; fi; kill "$vite_pid" 2>/dev/null || true; exit "$status"' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:5173/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:5173/ >/dev/null
           node --input-type=module <<'JS'
           import { chromium } from 'playwright';
           const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -31,10 +43,10 @@ jobs:
             const errors = [];
             page.on('pageerror', e => errors.push(e.message));
             await page.goto('http://127.0.0.1:5173/', { waitUntil: 'networkidle' });
-            await page.locator('textarea').fill('A cinematic glowing crystal flies through a futuristic neon city.');
+            await page.getByRole('textbox', { name: 'Production brief', exact: true }).fill('A cinematic glowing crystal flies through a futuristic neon city.');
             await page.getByRole('button', { name: /Render animated video/ }).click();
             await page.getByRole('link', { name: /Download rendered WebM/ }).waitFor({ timeout: 40000 });
-            const video = page.locator('video');
+            const video = page.getByRole('link', { name: 'Download rendered WebM', exact: true }).locator('xpath=..').locator('video');
             const result = await video.evaluate(async element => {
               await new Promise((resolve, reject) => {
                 if (element.readyState >= 1) return resolve();
@@ -56,15 +68,10 @@ jobs:
           }
           JS
 
-      - name: Install FFmpeg for fixture generation
-        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
-      - name: Verify sequencing transitions soundtrack and final export
-        run: |
+          echo 'Recording probe passed; testing sequence transitions and soundtrack'
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=red:s=320x180:r=30 -t 2 -c:v libvpx -b:v 400k /tmp/scene1.webm
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=blue:s=320x180:r=30 -t 2 -c:v libvpx -b:v 400k /tmp/scene2.webm
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=440:sample_rate=44100 -t 5 /tmp/music.wav
-          npm run dev -- --host 127.0.0.1 > /tmp/brandnmotion-editor.log 2>&1 &
-          sleep 4
           node --input-type=module <<'JS'
           import { chromium } from 'playwright';
           const browser = await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
