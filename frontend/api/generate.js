@@ -1,5 +1,28 @@
+const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
 export default async function handler(req, res) {
-  if (req.method === "GET") return res.status(200).json({ service: "BrandNMotion AI planner", configured: Boolean(process.env.GEMINI_API_KEY) });
+  if (req.method === "GET") {
+    const key = process.env.GEMINI_API_KEY;
+    const metadata = { service: "BrandNMotion AI planner", configured: Boolean(key), primaryModel: PRIMARY_GEMINI_MODEL };
+    if (req.query?.check !== "model") return res.status(200).json(metadata);
+    // This endpoint checks the model registry only. It cannot trigger generation.
+    if (!key) return res.status(503).json({ ...metadata, available: false });
+    try {
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + PRIMARY_GEMINI_MODEL, {
+        method: "GET",
+        headers: { "x-goog-api-key": key },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) return res.status(503).json({ ...metadata, available: false, providerStatus: response.status });
+      const model = await response.json();
+      const available = model.name === "models/" + PRIMARY_GEMINI_MODEL &&
+        model.supportedGenerationMethods?.includes("generateContent") === true;
+      if (available) res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");
+      return res.status(available ? 200 : 503).json({ ...metadata, available });
+    } catch {
+      return res.status(503).json({ ...metadata, available: false });
+    }
+  }
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
@@ -29,7 +52,7 @@ export default async function handler(req, res) {
       nextPageToken = data.nextPageToken;
     }
     const available = allModels.filter(m => m.supportedGenerationMethods?.includes("generateContent"));
-    const preferred = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+    const preferred = [PRIMARY_GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
     const candidates = [...available].sort((a, b) => {
       const score = m => { const i = preferred.findIndex(p => m.name === "models/" + p); return i === -1 ? (/^models\/gemini-3/.test(m.name) ? 50 : 100) : i; };
       return score(a) - score(b);
@@ -48,7 +71,7 @@ export default async function handler(req, res) {
       if (response.ok) {
         const data = await response.json();
         const result = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
-        if (result) return res.status(200).json({ success: true, result });
+        if (result) return res.status(200).json({ success: true, result, model: model.name.replace(/^models\//, "") });
         return res.status(502).json({ error: "Gemini returned no text. Try a shorter prompt." });
       }
       lastStatus = response.status;

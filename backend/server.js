@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import { askGemini } from "./gemini.js";
+import { askGemini, requireLegacyAccess, LegacyGeminiError } from "./gemini.js";
 
 dotenv.config();
 
@@ -16,7 +16,8 @@ app.get("/", (req, res) => {
 
 app.post("/generate", async (req, res) => {
   try {
-    const { prompt } = req.body;
+    requireLegacyAccess(req.get("Authorization"));
+    const { prompt } = req.body ?? {};
 
     const result = await askGemini(prompt);
 
@@ -25,11 +26,10 @@ app.post("/generate", async (req, res) => {
       result,
     });
   } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
+    const known = error instanceof LegacyGeminiError;
+    res.status(known ? error.status : 500).json({
       success: false,
-      error: error.message,
+      error: known ? error.message : "Legacy planner request failed.",
     });
   }
 });
