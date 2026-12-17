@@ -3,41 +3,40 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      approve_provider_call:
+        description: "I explicitly approve this one potentially chargeable Gemini request"
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  statuses: read
+concurrency:
+  group: production-ai-smoke
+  cancel-in-progress: true
 jobs:
   smoke:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
-      - name: Wait for matching production deployment
-        shell: bash
-        run: |
-          for i in {1..18}; do
-            deployed=$(curl -fsS https://api.github.com/repos/${{ github.repository }}/commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])' || true)
-            [ "$deployed" = "${{ github.sha }}" ] && break
-            sleep 5
-          done
-          sleep 45
-      - name: Test actual production treatment generation
-        shell: bash
-        run: |
-          set -euo pipefail
-          response=$(mktemp)
-          status=$(curl -sS --max-time 100 -o "$response" -w '%{http_code}' \
-            -H 'Content-Type: application/json' \
-            -d '{"prompt":"Create a 10-second commercial for a fictional creative studio: glowing crystal, cinematic camera push, inspiring closing shot."}' \
-            https://brandnmotion-studio.vercel.app/api/generate)
-          echo "Production POST HTTP status: $status"
-          python3 - "$response" "$status" <<'PY'
-          import json,sys
-          path,status=sys.argv[1:]
-          try:
-              data=json.load(open(path))
-          except Exception:
-              print("Non-JSON response")
-              sys.exit(1)
-          result=data.get("result","")
-          if status=="200" and isinstance(result,str) and len(result.strip())>40:
-              print("PASS: Gemini returned a nonempty production treatment ("+str(len(result))+" characters)")
-          else:
-              print("FAIL: "+str(data.get("error","No valid production treatment returned"))[:250])
-              sys.exit(1)
-          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Wait for the matching successful Vercel status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/production-ai-smoke.mjs wait
+      - name: Production metadata check (no provider calls)
+        run: node tests/production-ai-smoke.mjs safe
+      - name: Optional approved live generation check
+        if: github.event_name == 'workflow_dispatch' && inputs.approve_provider_call == true && vars.BNM_ALLOW_LIVE_PROVIDER_SMOKE == 'true'
+        env:
+          BNM_SMOKE_APPROVED: ${{ inputs.approve_provider_call }}
+          BNM_ALLOW_LIVE_PROVIDER_SMOKE: ${{ vars.BNM_ALLOW_LIVE_PROVIDER_SMOKE }}
+        run: node tests/production-ai-smoke.mjs live
