@@ -2,7 +2,13 @@ name: Video rendering smoke test
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - '.github/workflows/video-render-smoke.yml'
+      - 'frontend/**'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -13,12 +19,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: '24'
           package-manager-cache: false
-      - run: npm install
+      - run: npm install --no-audit --no-fund
       - run: npm run build
-      - run: npm install --no-save playwright@1.58.2
-      - run: npx playwright install --with-deps chromium
+      - name: Install repository-pinned Playwright Chromium
+        run: npx playwright install --with-deps chromium
       - name: Verify actual browser recording and playable export
         run: |
           npm run dev -- --host 127.0.0.1 > /tmp/brandnmotion-vite.log 2>&1 &
