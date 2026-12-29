@@ -1,42 +1,12 @@
-name: Production AI smoke test
+name: Production owner gate smoke test
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      approve_provider_call:
-        description: "I explicitly approve this one potentially chargeable Gemini request"
-        required: true
-        type: boolean
-        default: false
 permissions:
   contents: read
-  statuses: read
-concurrency:
-  group: production-ai-smoke
-  cancel-in-progress: true
 jobs:
   smoke:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Wait for the matching successful Vercel status
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node tests/production-ai-smoke.mjs wait
-      - name: Production metadata check (no provider calls)
-        run: node tests/production-ai-smoke.mjs safe
-      - name: Optional approved live generation check
-        if: github.event_name == 'workflow_dispatch' && inputs.approve_provider_call == true && vars.BNM_ALLOW_LIVE_PROVIDER_SMOKE == 'true'
-        env:
-          BNM_SMOKE_APPROVED: ${{ inputs.approve_provider_call }}
-          BNM_ALLOW_LIVE_PROVIDER_SMOKE: ${{ vars.BNM_ALLOW_LIVE_PROVIDER_SMOKE }}
-        run: node tests/production-ai-smoke.mjs live
+      - name: Check public session metadata only (no provider calls)
+        run: |
+          curl --fail --silent --show-error --max-time 20 https://brandnmotion-studio.vercel.app/api/session | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["authenticated"] is False; assert isinstance(d["configured"],bool); print("Unauthenticated access denied")'

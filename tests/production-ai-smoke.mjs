@@ -1,10 +1,6 @@
 import { pathToFileURL } from "node:url";
 
-const PRODUCTION_ENDPOINT = "https://brandnmotion-studio.vercel.app/api/generate";
-const approved = env => env.GITHUB_EVENT_NAME === "workflow_dispatch"
-  && env.GITHUB_REF === "refs/heads/main"
-  && env.BNM_SMOKE_APPROVED === "true"
-  && env.BNM_ALLOW_LIVE_PROVIDER_SMOKE === "true";
+const PRODUCTION_ENDPOINT = "https://brandnmotion-studio.vercel.app/api/session";
 
 export async function runSmoke(mode, {env = process.env, fetchImpl = fetch, pause = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
   if (mode === "wait") {
@@ -30,24 +26,15 @@ export async function runSmoke(mode, {env = process.env, fetchImpl = fetch, paus
     const response = await fetchImpl(PRODUCTION_ENDPOINT, { method: "GET", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`Production metadata returned HTTP ${response.status}`);
     const data = await response.json();
-    if (data.service !== "BrandNMotion AI planner" || typeof data.configured !== "boolean") {
-      throw new Error("Production planner metadata was invalid");
+    if (data.authenticated !== false || typeof data.configured !== "boolean") {
+      throw new Error("Production owner metadata was invalid");
     }
     return "Production metadata PASS; no provider generation was requested";
   }
 
   if (mode !== "live") throw new Error("Unknown smoke mode");
-  if (!approved(env)) throw new Error("Live generation blocked: explicit manual consent and repository opt-in required");
-  const response = await fetchImpl(PRODUCTION_ENDPOINT, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(100000),
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: "Create a 10-second commercial for a fictional creative studio: glowing crystal, cinematic camera push, inspiring closing shot." }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || typeof data.result !== "string" || data.result.trim().length <= 40) {
-    throw new Error(`Authorized live generation probe failed (HTTP ${response.status})`);
-  }
-  return "Authorized live text generation PASS";
+  throw new Error("Live generation blocked: zero-spend mode prohibits all provider generation.");
+
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

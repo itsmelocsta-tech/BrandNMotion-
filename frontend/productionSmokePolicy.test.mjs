@@ -7,7 +7,7 @@ test("ordinary metadata smoke issues GET only and never generates", async () => 
   const calls = [];
   await runSmoke("safe",{env:{...optedIn,GITHUB_EVENT_NAME:"push"},fetchImpl:async(url,options)=>{
     calls.push(options.method);
-    return {ok:true,json:async()=>({service:"BrandNMotion AI planner",configured:true})};
+    return {ok:true,json:async()=>({authenticated:false,configured:true})};
   }});
   assert.deepEqual(calls,["GET"]);
 });
@@ -20,15 +20,8 @@ test("all four live safeguards are mandatory before any network call", async () 
     await assert.rejects(runSmoke("live",{env,fetchImpl:async()=>assert.fail("no network call allowed")}),/Live generation blocked/);
   }
 });
-test("authorized live path makes one request with a fictional prompt, using fake fetch only",async()=>{
-  let calls=0;
-  await runSmoke("live",{env:optedIn,fetchImpl:async(url,options)=>{
-    calls++;
-    assert.equal(options.method,"POST");
-    assert.match(JSON.parse(options.body).prompt,/fictional creative studio/);
-    return {ok:true,status:200,json:async()=>({result:"A cinematic production treatment with a clearly defined shot plan."})};
-  }});
-  assert.equal(calls,1);
+test("even all previous consent flags cannot initiate a paid call in zero-spend mode",async()=>{
+ await assert.rejects(runSmoke("live",{env:optedIn,fetchImpl:async()=>assert.fail("no provider call allowed")}),/Live generation blocked/);
 });
 test("production deployment check is bound to supplied commit and fails closed",async()=>{
   const env={GITHUB_REPOSITORY:"example/repo",GITHUB_SHA:"a".repeat(40),GH_TOKEN:"fixture"};

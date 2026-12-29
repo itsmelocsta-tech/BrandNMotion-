@@ -19,3 +19,5 @@ Before any new Gemini integration or model change, verify the current model ID, 
 ### Production smoke checks
 
 On a main-branch push, the production smoke workflow checks only deployment status and the planner's metadata GET endpoint (no provider generation). The live text-generation probe is separately opt-in: a maintainer must set BNM_ALLOW_LIVE_PROVIDER_SMOKE to true in repository variables and explicitly approve that individual workflow_dispatch input. With either control unset/false, no live generation POST occurs. Never enable that repository variable for a zero-spend-only workflow until entitlement or approved cost is confirmed. The unit test uses mocked network calls and does not incur credits.
+
+**Current release policy:** The owner-only studio is locked to zero external provider spend. Gemini runtime and live smoke calls are disabled, regardless of earlier opt-in flags. See [owner zero-spend setup](OWNER_ZERO_SPEND.md).

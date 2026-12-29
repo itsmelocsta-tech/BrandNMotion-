@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import { askGemini, requireLegacyAccess, LegacyGeminiError } from "./gemini.js";
+
 
 dotenv.config();
 
@@ -14,27 +14,9 @@ app.get("/", (req, res) => {
   res.send("BrandNmotion Backend Running");
 });
 
-app.post("/generate", async (req, res) => {
-  try {
-    requireLegacyAccess(req.get("Authorization"));
-    const { prompt } = req.body ?? {};
-
-    const result = await askGemini(prompt);
-
-    res.json({
-      success: true,
-      result,
-    });
-  } catch (error) {
-    const known = error instanceof LegacyGeminiError;
-    res.status(known ? error.status : 500).json({
-      success: false,
-      error: known ? error.message : "Legacy planner request failed.",
-    });
-  }
+app.post("/generate", (_req, res) => {
+  res.status(403).json({error:"Zero-spend mode: external paid generation is disabled.",code:"ZERO_SPEND"});
 });
-
-
 
 const PORT = process.env.PORT || 8080;
 
