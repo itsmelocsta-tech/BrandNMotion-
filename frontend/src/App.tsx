@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import axios from "axios";
+import { useState } from "react";
 import { renderVideo } from "./videoRenderer";
 import { assembleVideo } from "./assembleVideo";
 import { planShots, type ShotPlan, type Workflow } from "./shotPlanner";
-import { produceShots, type Production } from "./productionController";
+import { type Production } from "./productionController";
 
-type SceneLocation = { address: string; placeId: string; lat: number; lng: number; approximate: boolean; mapsUrl: string };
+type SceneLocation = { address: string; placeId: string; mapsUrl: string };
 function restoreProduction(): { plan: ShotPlan; production: Production } | null {
   try {
     const data = JSON.parse(localStorage.getItem("bnm-production-v1") || "null");
@@ -17,83 +16,63 @@ export default function App() {
   const [address, setAddress] = useState("");
   const [locations, setLocations] = useState<SceneLocation[]>([]);
   const [location, setLocation] = useState<SceneLocation | null>(null);
-  const [locating, setLocating] = useState(false);
+  const locating = false;
   const [locationStatus, setLocationStatus] = useState("");
   const [locationNotes, setLocationNotes] = useState("");
   const [locationConfirmed, setLocationConfirmed] = useState(false);
-  const lookupAddress = async () => {
-    setLocating(true); setLocation(null); setLocationConfirmed(false); setLocations([]); setShotPlan(null); setApprovedCost(false);
-    try {
-      const response = await axios.post("/api/locations", {address});
-      setLocations(response.data.locations);
-      setLocationStatus(response.data.locations.length ? "Choose and confirm the scene location below." : "No matching address found. Add a city, state or postal code.");
-    } catch (error) { setLocationStatus(axios.isAxiosError(error) ? error.response?.data?.error || "Address lookup failed." : "Address lookup failed."); }
-    finally { setLocating(false); }
+  const lookupAddress = () => {
+    const place=address.trim();
+    if (!place) return;
+    setLocation(null); setLocationConfirmed(false); setShotPlan(null);
+    setLocations([{address:place,placeId:place,mapsUrl:'https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:place})}]);
+    setLocationStatus("Location supplied by you. Open the map link to verify it, then confirm below. No paid address lookup was made.");
   };
   const [prompt, setPrompt] = useState("");
   const [workflow, setWorkflow] = useState<Workflow>("broll");
-  const sceneBrief = [location ? `B-roll scene location: ${location.address}. Coordinates: ${location.lat}, ${location.lng}.` : "", locationNotes ? `Location appearance supplied by creator: ${locationNotes}.` : "", prompt].filter(Boolean).join("\n");
+  const sceneBrief = [location ? `Scene location supplied by creator: ${location.address}.` : "", locationNotes ? `Location appearance supplied by creator: ${locationNotes}.` : "", prompt].filter(Boolean).join("\n");
 
   const [shotPlan, setShotPlan] = useState<ShotPlan | null>(savedProduction?.plan || null);
   const [activeShot, setActiveShot] = useState(0);
-  const [production, setProduction] = useState<Production | null>(savedProduction?.production || null);
-  const productionAbort = useRef<AbortController | null>(null);
-  const [producing, setProducing] = useState(false);
-  const [approvedCost, setApprovedCost] = useState(false);
-  const [estimatedRate, setEstimatedRate] = useState(0.12);
+  const [production] = useState<Production | null>(savedProduction?.production || null);
+  const producing = false;
+
+
   const [result, setResult] = useState("");
-  const [loading, setLoading] = useState(false);
+  const loading = false;
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [videoUrl, setVideoUrl] = useState("");
+  const [videoExtension,setVideoExtension] = useState("webm");
   const [renderError, setRenderError] = useState("");
-  const [cinematicStatus, setCinematicStatus] = useState(savedProduction ? "Saved production restored. Resume checks existing jobs without regenerating completed clips." : "");
-  const [cinematicUrl, setCinematicUrl] = useState("");
-  const [cinematicBusy, setCinematicBusy] = useState(false);
+  const [cinematicStatus, setCinematicStatus] = useState(savedProduction ? "Saved production restored. External jobs are paused in $0 mode." : "");
+  const cinematicBusy = false;
   const [clips, setClips] = useState<File[]>([]);
   const [soundtrack, setSoundtrack] = useState<File | null>(null);
   const [assembledUrl, setAssembledUrl] = useState("");
+  const [assemblyExtension,setAssemblyExtension] = useState("webm");
   const [assemblyStatus, setAssemblyStatus] = useState("");
   const [assembling, setAssembling] = useState(false);
   const [assemblyProgress, setAssemblyProgress] = useState(0);
   const [crossfade, setCrossfade] = useState(0.5);
   const [soundtrackVolume, setSoundtrackVolume] = useState(1);
-  const [engines, setEngines] = useState<{ id: string; label: string; available: boolean; configured?: boolean; unavailableReason?: string; description: string }[]>([]);
-  const [selectedEngine, setSelectedEngine] = useState(savedProduction?.production.engine || "kling");
+
+
   const [aspectRatio, setAspectRatio] = useState(savedProduction?.production.aspectRatio || "16:9");
-  useEffect(() => { axios.get("/api/engines").then(response => setEngines(response.data.engines || [])).catch(() => setCinematicStatus("Unable to load video engines.")); }, []);
-
-  const generateVideo = async () => {
+  const [duration,setDuration] = useState(30);
+  const [reference,setReference] = useState<File|null>(null);
+  const generateVideo = () => {
     try {
-      setLoading(true);
-
-      const response = await axios.post(
-        "/api/generate",
-        {
-          prompt: (`Production workflow: ${workflow}.\n` + sceneBrief).slice(0,3000),
-        }
-      );
-
-      setResult(response.data.result);
-    } catch (error) {
-      console.error(error);
-      if (axios.isAxiosError(error)) {
-        const detail = error.response?.data?.error;
-        setResult(`Service error ${error.response?.status || "network"}: ${typeof detail === "string" ? detail : "Unable to reach AI endpoint."}`);
-      } else {
-        setResult("Unexpected error while generating a treatment.");
-      }
-    } finally {
-      setLoading(false);
-    }
+      const plan = planShots(sceneBrief.slice(0,3000),Math.ceil(duration/5),workflow,duration);
+      setResult("LOCAL CREATIVE TREATMENT — offline planning, not a model-generated result\n\n"+plan.description+"\n\n"+plan.shots.map(shot=>shot.title+" ("+shot.seconds+"s)\n"+shot.prompt+"\nSound: "+shot.sound).join("\n\n"));
+    } catch(e) {setResult(e instanceof Error?e.message:"Unable to plan treatment.");}
   };
-
   const makeVideo = async () => {
     setRendering(true);
     setRenderError("");
     setProgress(0);
     try {
-      const blob = await renderVideo({ prompt: prompt || result || "BrandNMotion cinematic preview", onProgress: setProgress });
+      const blob = await renderVideo({ prompt: prompt || result || "BrandNMotion cinematic preview", duration, aspectRatio, reference, onProgress: setProgress });
+      setVideoExtension(blob.type.includes("mp4")?"mp4":"webm");
       setVideoUrl(old => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
     } catch (error) {
       setRenderError(error instanceof Error ? error.message : "Rendering failed.");
@@ -102,79 +81,16 @@ export default function App() {
     }
   };
 
-  const makeCinematic = async () => {
-    if (locating || (location && !locationConfirmed)) { setCinematicStatus("Confirm the scene location before generating."); return; }
-    if (!approvedCost) { setCinematicStatus("Review the estimated generation cost and check approval before requesting paid footage."); return; }
-    if (producing || cinematicBusy) return;
-    setApprovedCost(false);
-    setCinematicBusy(true);
-    setCinematicUrl("");
-    setCinematicStatus("Submitting cinematic video request...");
-    try {
-      const engine = selectedEngine === "auto" ? (engines.find(item => item.available)?.id || "") : selectedEngine;
-      if (!engine || !engines.some(item => item.id === engine && item.available)) { setCinematicStatus("No AI video provider is currently enabled. Connect a provider and approve generation costs before rendering."); return; }
-      const scenePrompt = shotPlan?.shots[activeShot]?.prompt || sceneBrief;
-      const started = await axios.post("/api/engines", { engine, prompt: scenePrompt.slice(0,1500), aspectRatio });
-      const id = started.data.id;
-      if (!id) throw new Error("Video provider did not return a job identifier.");
-      for (let i = 0; i < 90; i++) {
-        await new Promise(resolve => setTimeout(resolve, 8000));
-        const status = await axios.get("/api/engines", { params: { engine, id } });
-        if (["failed", "cancelled"].includes(status.data.status)) throw new Error(status.data.error || "Generation failed.");
-        if (status.data.status === "completed") {
-          setCinematicUrl(status.data.downloadUrl || status.data.videoUrl);
-          setCinematicStatus("AI cinematic footage ready to download.");
-          return;
-        }
-        setCinematicStatus("Generating cinematic footage... " + Math.round((i + 1) * 8 / 60) + " min elapsed");
-      }
-      setCinematicStatus("Still processing. Generation exceeded the wait window.");
-    } catch (error) {
-      const detail = axios.isAxiosError(error) ? error.response?.data?.error : error instanceof Error ? error.message : undefined;
-      setCinematicStatus(typeof detail === "string" ? detail : "AI video generation failed.");
-    } finally { setCinematicBusy(false); }
-  };
-
-  useEffect(() => () => productionAbort.current?.abort(), []);
-
-  const collectGeneratedClips = async () => {
-    if (!production?.finished) return;
-    setAssemblyStatus("Loading generated clips into the editor...");
-    try {
-      const files: File[] = [];
-      for (const shot of production.shots) {
-        const response = await fetch(shot.videoUrl!);
-        if (!response.ok) throw Error("Clip download failed.");
-        const blob = await response.blob();
-        if (!blob.type.startsWith("video/")) throw Error("Provider returned an unsupported clip file.");
-        files.push(new File([blob], `shot-${shot.id}.mp4`, { type: blob.type }));
-      }
-      setClips(files); setAssemblyStatus("Generated clips loaded in order. Add music and export below.");
-    } catch { setAssemblyStatus("The provider blocked direct clip loading or its link expired. Download each clip and select those files below; saved jobs have not been regenerated."); }
-  };
+  const collectGeneratedClips = () => setAssemblyStatus("For $0 mode, select downloaded clips from your device below. Direct provider downloads are disabled.");
   const downloadProgress = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ plan: shotPlan, production }, null, 2)], {type:"application/json"}));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ plan: savedProduction?.plan, production }, null, 2)], {type:"application/json"}));
     const a = document.createElement("a"); a.href = url; a.download = "BrandNMotion-production-backup.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const runProduction = async () => {
-    if (!shotPlan || !approvedCost || producing || cinematicBusy || locating || (location && !locationConfirmed)) return;
-    const engine = selectedEngine === "auto" ? engines.find(item => item.available)?.id : selectedEngine;
-    if (!engine || !engines.some(item => item.id === engine && item.available)) { setCinematicStatus("No enabled video provider. Production cannot start."); return; }
-    setProducing(true); setApprovedCost(false);
-    productionAbort.current = new AbortController();
-    try { const result = await produceShots(shotPlan, engine, state => {
-      // Stop before requesting more shots if durable browser persistence fails.
-      localStorage.setItem("bnm-production-v1", JSON.stringify({ plan: shotPlan, production: state }));
-      setProduction(state);
-    }, fetch, productionAbort.current.signal, aspectRatio, production); setCinematicStatus(result.finished ? "All shots generated. Load them into the editor below, add music and export." : "Production stopped at a failed shot. No remaining shots were requested."); }
-    catch (error) { setCinematicStatus(error instanceof Error ? error.message : "Production failed."); }
-    finally { setProducing(false); }
-  };
-
   const exportSequence = async () => {
     setAssembling(true); setAssemblyStatus(""); setAssemblyProgress(0);
     try {
-      const blob = await assembleVideo({ clips: clips.map(file => ({ file, duration: 120 })), audio: soundtrack, transitionSeconds: crossfade, soundtrackVolume, onProgress: setAssemblyProgress });
+      const blob = await assembleVideo({ clips: clips.map(file => ({ file, duration: 120 })), audio: soundtrack, transitionSeconds: crossfade, soundtrackVolume, aspectRatio, onProgress: setAssemblyProgress });
+      setAssemblyExtension(blob.type.includes("mp4")?"mp4":"webm");
       setAssembledUrl(old => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
       setAssemblyStatus("Sequence exported successfully.");
     } catch (error) { setAssemblyStatus(error instanceof Error ? error.message : "Video assembly failed."); }
@@ -182,87 +98,76 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center p-6">
-      <div className="w-full max-w-5xl bg-zinc-900 rounded-3xl p-8 shadow-2xl border border-zinc-800">
-        <h1 className="text-5xl font-bold mb-6 text-center">
+    <div className="min-h-screen bg-black text-white flex items-center justify-center p-3 sm:p-6">
+      <div className="w-full max-w-5xl min-w-0 bg-zinc-900 rounded-3xl p-4 sm:p-8 shadow-2xl border border-zinc-800">
+        <h1 className="text-3xl sm:text-5xl font-bold mb-6 text-center">
           BrandNMotion
         </h1>
 
         <p className="text-zinc-400 text-center mb-8">
-          B-roll studio · Real places. Your creative vision.
+          Director Pro · Plan, preview and edit for $0.
         </p>
 
-        <nav aria-label="Production stages" className="flex flex-wrap gap-3 mb-6 text-sm text-cyan-300"><a href="#brief">01 Brief</a><a href="#direction">02 Direction</a><a href="#footage">03 Generate</a><a href="#edit">04 Assemble</a></nav><h2 id="brief" className="text-xl font-semibold mb-3">Tell your story</h2><label htmlFor="workflow" className="block mb-2">Production workflow</label><select id="workflow" value={workflow} disabled={producing || cinematicBusy || loading} onChange={e => { setWorkflow(e.target.value as Workflow); setShotPlan(null); setApprovedCost(false); }} className="w-full bg-zinc-800 p-3 rounded-lg mb-3"><option value="broll">B-roll</option><option value="commercial">Commercial</option><option value="music">Music video (supplied lyrics and mood)</option><option value="film">Script to video (scene planning)</option><option value="narration">Voiceover to video (supplied transcript)</option></select><textarea
+        <nav aria-label="Production stages" className="flex flex-wrap gap-3 mb-6 text-sm text-cyan-300"><a href="#brief">01 Brief</a><a href="#direction">02 Direction</a><a href="#footage">03 Generate</a><a href="#edit">04 Assemble</a></nav><h2 id="brief" className="text-xl font-semibold mb-3">Tell your story</h2><label htmlFor="workflow" className="block mb-2">Production workflow</label><select id="workflow" value={workflow} disabled={producing || cinematicBusy || loading} onChange={e => { setWorkflow(e.target.value as Workflow); setShotPlan(null);setActiveShot(0);  }} className="w-full bg-zinc-800 p-3 rounded-lg mb-3"><option value="broll">B-roll</option><option value="commercial">Commercial</option><option value="music">Music video (supplied lyrics and mood)</option><option value="film">Script to video (scene planning)</option><option value="narration">Voiceover to video (supplied transcript)</option></select><textarea
           value={prompt}
-          aria-label="Production brief" maxLength={3000} disabled={producing || cinematicBusy} onChange={(e) => { setPrompt(e.target.value); setShotPlan(null); setApprovedCost(false); }}
-          placeholder="Describe the B-roll you need: mood, subject, lighting and camera movement..."
+          aria-label="Production brief" maxLength={3000} disabled={producing || cinematicBusy} onChange={(e) => { setPrompt(e.target.value); setShotPlan(null);setActiveShot(0);  }}
+          placeholder="What are we creating? Describe the subject, action, mood and goal in your own words."
           className="w-full h-40 bg-zinc-800 text-white p-4 rounded-2xl outline-none border border-zinc-700"
         />
 
         <section className="mt-5 border border-zinc-700 rounded-xl p-4" aria-label="Scene location">
-          <h2 className="text-xl font-semibold">Set your scene with Google Maps</h2>
-          <p className="text-sm text-zinc-400 mt-2">Find an address, confirm the place, and describe the details you want in your B-roll. Generated footage is an AI interpretation, not a recording or guaranteed replica of the address.</p>
+          <h2 className="text-xl font-semibold">Set your scene location</h2>
+          <p className="text-sm text-zinc-400 mt-2">Enter a place and verify it using the Google Maps website if you want. No Maps API or billing is required.</p>
           <form onSubmit={e => { e.preventDefault(); void lookupAddress(); }}>
             <label htmlFor="scene-address" className="block mt-3">Scene address</label>
-            <input id="scene-address" value={address} maxLength={300} disabled={locating || producing || cinematicBusy} placeholder="350 Fifth Avenue, New York, NY" className="w-full bg-zinc-800 p-3 rounded-lg mt-1" onChange={e => { setAddress(e.target.value); setLocation(null); setLocationConfirmed(false); setLocations([]); setShotPlan(null); setApprovedCost(false); }} />
-            <button disabled={!address.trim() || locating || producing || cinematicBusy} className="mt-3 bg-cyan-500 text-black py-3 px-5 rounded-lg disabled:opacity-50">{locating ? "Finding address..." : "Find scene location"}</button>
+            <input id="scene-address" value={address} maxLength={300} disabled={locating || producing || cinematicBusy} placeholder="350 Fifth Avenue, New York, NY" className="w-full bg-zinc-800 p-3 rounded-lg mt-1" onChange={e => { setAddress(e.target.value); setLocation(null); setLocationConfirmed(false); setLocations([]); setShotPlan(null);setActiveShot(0);  }} />
+            <button disabled={!address.trim() || locating || producing || cinematicBusy} className="mt-3 bg-cyan-500 text-black py-3 px-5 rounded-lg disabled:opacity-50">{locating ? "Finding address..." : "Use scene location"}</button>
           </form>
           <p role="status" className="mt-3 text-sm">{locationStatus}</p>
-          {locations.map(item => <label key={item.placeId} className="block mt-3"><input type="radio" name="location" checked={location?.placeId === item.placeId} disabled={producing || cinematicBusy} onChange={() => { setLocation(item); setLocationConfirmed(false); setShotPlan(null); setApprovedCost(false); }} /> {item.address} {item.approximate ? "(approximate location)" : ""}</label>)}
-          {location && <div className="mt-3"><a href={location.mapsUrl} target="_blank" rel="noreferrer" className="text-cyan-300 underline">Preview this place on Google Maps</a><p className="text-sm mt-2">{location.lat}, {location.lng}</p><label className="block mt-3"><input type="checkbox" checked={locationConfirmed} disabled={producing || cinematicBusy} onChange={e => { setLocationConfirmed(e.target.checked); setApprovedCost(false); }} /> This is the scene location I want.</label></div>}
+          {locations.map(item => <label key={item.placeId} className="block mt-3"><input type="radio" name="location" checked={location?.placeId === item.placeId} disabled={producing || cinematicBusy} onChange={() => { setLocation(item); setLocationConfirmed(false); setShotPlan(null);setActiveShot(0);  }} /> {item.address} (not automatically verified)</label>)}
+          {location && <div className="mt-3"><a href={location.mapsUrl} target="_blank" rel="noreferrer" className="text-cyan-300 underline">Preview this place on Google Maps</a><label className="block mt-3"><input type="checkbox" checked={locationConfirmed} disabled={producing || cinematicBusy} onChange={e => { setLocationConfirmed(e.target.checked);  }} /> This is the scene location I want.</label></div>}
           <label htmlFor="location-notes" className="block mt-3">Visible location details</label>
-          <textarea id="location-notes" value={locationNotes} maxLength={700} disabled={producing || cinematicBusy} placeholder="Describe the storefront, architecture, street atmosphere or landmarks to include." className="w-full bg-zinc-800 p-3 rounded-lg mt-1" onChange={e => { setLocationNotes(e.target.value); setShotPlan(null); setApprovedCost(false); }} />
-          {location && <button className="mt-2 underline text-sm" disabled={producing || cinematicBusy} onClick={() => { setLocation(null); setLocations([]); setAddress(""); setLocationConfirmed(false); setShotPlan(null); setApprovedCost(false); }}>Remove scene location</button>}
+          <textarea id="location-notes" value={locationNotes} maxLength={700} disabled={producing || cinematicBusy} placeholder="Describe the storefront, architecture, street atmosphere or landmarks to include." className="w-full bg-zinc-800 p-3 rounded-lg mt-1" onChange={e => { setLocationNotes(e.target.value); setShotPlan(null);setActiveShot(0);  }} />
+          {location && <button className="mt-2 underline text-sm" disabled={producing || cinematicBusy} onClick={() => { setLocation(null); setLocations([]); setAddress(""); setLocationConfirmed(false); setShotPlan(null);setActiveShot(0);  }}>Remove scene location</button>}
         </section>
+        <label htmlFor="duration" className="block mt-4">Target runtime</label><select id="duration" value={duration} onChange={e=>{setDuration(Number(e.target.value));setShotPlan(null);}} className="w-full bg-zinc-800 p-3 rounded-lg mt-1">{[5,10,15,20,30,40].map(n=><option key={n} value={n}>{n} seconds</option>)}</select>
         <section id="direction" className="mt-5 border border-zinc-700 rounded-xl p-4" aria-label="B-roll shot board">
           <h2 className="text-xl font-semibold">B-roll shot board</h2>
           <p className="text-zinc-400 text-sm mt-2">Turn one idea into a sequence with consistent characters, settings and camera direction. Planning does not generate paid footage.</p>
-          <button className="w-full mt-3 bg-indigo-500 text-white py-3 rounded-lg font-bold disabled:opacity-50" disabled={(!prompt.trim() && !location) || (!!location && !locationConfirmed) || producing || cinematicBusy} onClick={() => { try { setShotPlan(planShots(sceneBrief.slice(0,3000), workflow === "broll" ? 8 : 4, workflow)); setProduction(null); localStorage.removeItem("bnm-production-v1"); setActiveShot(0); setApprovedCost(false); } catch (e) { setCinematicStatus(e instanceof Error ? e.message : "Planning failed"); } }}>Plan my shots · Free</button>
-          {shotPlan && <div className="mt-4"><p className="text-sm">Continuity: {shotPlan.continuity}</p><p className="text-sm mt-2">Planned runtime: {shotPlan.totalSeconds} seconds</p><label className="block mt-3" htmlFor="shot-select">Select shot to generate</label><select id="shot-select" className="w-full bg-zinc-800 p-2 rounded-lg mt-1" value={activeShot} onChange={e => { setActiveShot(Number(e.target.value)); setApprovedCost(false); }}>{shotPlan.shots.map((shot,i) => <option value={i} key={shot.id}>{shot.title}: {shot.camera}</option>)}</select><label className="block mt-3" htmlFor="shot-prompt">Shot direction</label><textarea id="shot-prompt" maxLength={1500} disabled={producing || cinematicBusy} className="w-full h-48 bg-zinc-800 p-3 rounded-lg mt-2" value={shotPlan.shots[activeShot].prompt} onChange={e => { setShotPlan({ ...shotPlan, shots: shotPlan.shots.map((shot, i) => i === activeShot ? {...shot, prompt: e.target.value} : shot) }); setApprovedCost(false); }} /></div>}
+          <button className="w-full mt-3 bg-indigo-500 text-white py-3 rounded-lg font-bold disabled:opacity-50" disabled={(!prompt.trim() && !location) || (!!location && !locationConfirmed) || producing || cinematicBusy} onClick={() => { try { setShotPlan(planShots(sceneBrief.slice(0,3000), Math.ceil(duration/5), workflow,duration));  setActiveShot(0);  } catch (e) { setCinematicStatus(e instanceof Error ? e.message : "Planning failed"); } }}>Plan my shots · Free</button>
+          {shotPlan && <div className="mt-4"><p className="text-sm">Continuity: {shotPlan.continuity}</p><p className="text-sm mt-2">Planned runtime: {shotPlan.totalSeconds} seconds</p><label className="block mt-3" htmlFor="shot-select">Select shot to edit</label><select id="shot-select" className="w-full bg-zinc-800 p-2 rounded-lg mt-1" value={activeShot} onChange={e => { setActiveShot(Number(e.target.value));  }}>{shotPlan.shots.map((shot,i) => <option value={i} key={shot.id}>{shot.title}: {shot.camera}</option>)}</select><label className="block mt-3" htmlFor="shot-prompt">Shot direction</label><textarea id="shot-prompt" maxLength={5000} disabled={producing || cinematicBusy} className="w-full h-48 bg-zinc-800 p-3 rounded-lg mt-2" value={shotPlan.shots[Math.min(activeShot,shotPlan.shots.length-1)].prompt} onChange={e => { setShotPlan({ ...shotPlan, shots: shotPlan.shots.map((shot, i) => i === activeShot ? {...shot, prompt: e.target.value} : shot) });  }} /></div>}
         </section>
         <button
           onClick={generateVideo}
-          disabled={loading}
+          disabled={loading || !sceneBrief.trim()}
           className="w-full mt-6 bg-white text-black py-4 rounded-2xl font-bold hover:bg-zinc-300 transition"
         >
           {loading ? "Planning..." : "Write creative treatment"}
         </button>
 
+        <label htmlFor="reference" className="block mt-5">Reference photo (optional, for motion preview)</label><input id="reference" type="file" accept="image/*" className="w-full mt-2" onChange={e=>setReference(e.target.files?.[0]||null)} disabled={rendering} />
         <button onClick={makeVideo} disabled={rendering} className="w-full mt-4 bg-cyan-500 text-black py-4 rounded-2xl font-bold disabled:opacity-50">
-          {rendering ? `Rendering video... ${progress}%` : "Render animated video (WebM)"}
+          {rendering ? `Rendering video... ${progress}%` : "Render animated video (local)"}
         </button>
-        <p className="text-zinc-400 text-sm mt-2">Creates a downloadable 12-second motion-graphics video locally in your browser. This is not AI-generated footage or a full cinematic scene render.</p>
+        <p className="text-zinc-400 text-sm mt-2">Creates a downloadable motion-graphics preview using your selected runtime and optional photo. This is not AI-generated footage or character animation.</p>
         {renderError && <p role="alert" className="text-red-300 mt-3">{renderError}</p>}
-        {videoUrl && <div className="mt-5"><video controls playsInline src={videoUrl} className="w-full rounded-xl" /><a href={videoUrl} download="BrandNMotion-preview.webm" className="block mt-3 text-cyan-300 underline">Download rendered WebM</a></div>}
+        {videoUrl && <div className="mt-5"><video controls playsInline src={videoUrl} className="w-full rounded-xl" /><a href={videoUrl} download={videoUrl ? "BrandNMotion-preview."+videoExtension : "BrandNMotion-preview.webm"} className="block mt-3 text-cyan-300 underline">Download rendered video</a></div>}
 
         <div id="footage" className="mt-6 border border-zinc-700 rounded-2xl p-4">
           <h2 className="text-xl font-semibold">Generate your footage</h2>
-          <p className="text-sm text-zinc-400 mt-2">Kling is your default generator. Choose another provider when needed. AI footage requires provider credentials and billing approval. No paid generation is started unless enabled.</p>
-          <label className="block mt-3 text-sm" htmlFor="engine">Video engine</label>
-          <select id="engine" value={selectedEngine} onChange={event => { setSelectedEngine(event.target.value); setApprovedCost(false); }} className="w-full bg-zinc-800 p-3 rounded-lg mt-1">
-            {!engines.some(e => e.id === "kling") && <option value="kling">Kling · Checking connection</option>}
-            {engines.map(engine => <option key={engine.id} value={engine.id}>{engine.label} {engine.available ? "· Ready" : "· Not configured"}</option>)}
-          </select>
-          <p role="status" className="text-sm mt-2">{engines.find(e => e.id === selectedEngine)?.unavailableReason}</p>
+          <p className="text-sm text-zinc-400 mt-2">Kling remains the default cinematic generator, with Veo and Runway as alternatives. All external AI generation is locked at $0. Export your directions, import footage you already have, or render a local preview.</p>
           <label className="block mt-3 text-sm" htmlFor="aspect">Aspect ratio</label>
-          <select id="aspect" value={aspectRatio} onChange={event => { setAspectRatio(event.target.value); setApprovedCost(false); }} className="w-full bg-zinc-800 p-3 rounded-lg mt-1"><option value="16:9">Landscape 16:9</option><option value="9:16">Vertical 9:16</option></select>
-          <label htmlFor="cost-rate" className="block mt-3 text-sm">Estimated provider rate (USD per second; verify with provider)</label>
-          <select id="cost-rate" value={estimatedRate} onChange={e => { setEstimatedRate(Number(e.target.value)); setApprovedCost(false); }} className="w-full bg-zinc-800 p-3 rounded-lg mt-1"><option value={0.05}>Budget estimate: $0.05/sec</option><option value={0.12}>Premium estimate: $0.12/sec</option><option value={0.4}>High-end estimate: $0.40/sec</option></select>
-          <p className="mt-3 text-sm">Estimated cost for one 5-second generation: <strong>${(5 * estimatedRate).toFixed(2)}</strong>. Estimated cost for all {shotPlan?.shots.length || 1} shots: <strong>${(5 * estimatedRate * (shotPlan?.shots.length || 1)).toFixed(2)}</strong>. Estimates only, not provider quotes; retries cost extra. Single-shot generation requests one clip; Generate all requests the complete shot board.</p>
-          <label className="flex items-start gap-2 mt-3 text-sm"><input type="checkbox" checked={approvedCost} onChange={e => setApprovedCost(e.target.checked)} /> I approve provider charges for the selected shot, or all planned shots if I select Generate all. The estimate is not a guaranteed maximum.</label>
-          {shotPlan && <button className="w-full mt-3 bg-amber-500 text-black py-3 rounded-lg font-bold disabled:opacity-50" disabled={locating || (!!location && !locationConfirmed) || !approvedCost || producing || cinematicBusy || !engines.some(e => e.id === selectedEngine && e.available)} onClick={runProduction}>{producing ? "Producing shots..." : production ? "Resume saved production" : "Generate all planned shots (paid)"}</button>}
-          {producing && <button className="mt-3 underline" onClick={() => productionAbort.current?.abort()}>Pause production (submitted provider jobs may continue)</button>}
+          <select id="aspect" value={aspectRatio} disabled={rendering || assembling} onChange={event => setAspectRatio(event.target.value)} className="w-full bg-zinc-800 p-3 rounded-lg mt-1"><option value="16:9">Landscape 16:9</option><option value="9:16">Vertical 9:16</option><option value="1:1">Square 1:1</option></select>
+          {shotPlan && <button className="mt-3 underline" onClick={()=>{ const url=URL.createObjectURL(new Blob([JSON.stringify(shotPlan,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="BrandNMotion-shot-plan.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Download shot plan</button>}
           {production && <button className="block mt-3 underline" onClick={downloadProgress}>Download progress backup</button>}
           {production?.finished && <button className="block mt-3 underline" onClick={collectGeneratedClips}>Load generated clips into editor</button>}
-          {production && <ol className="mt-3 text-sm list-decimal ml-5">{production.shots.map(shot => <li key={shot.id}>Shot {shot.id}: {shot.status} {shot.videoUrl && <a className="underline text-cyan-300" href={shot.videoUrl}>Download clip</a>} {shot.error && <span role="alert">{shot.error}</span>}</li>)}</ol>}
-          <button onClick={makeCinematic} disabled={locating || producing || cinematicBusy || (!prompt.trim() && !location) || (!!location && !locationConfirmed) || !approvedCost || !engines.some(e => e.id === selectedEngine && e.available)} className="w-full mt-3 bg-purple-500 text-white py-4 rounded-xl font-bold disabled:opacity-50">{cinematicBusy ? "Generating AI footage..." : "Generate B-roll clip"}</button>
+          {production && <ol className="mt-3 text-sm list-decimal ml-5">{production.shots.map(shot => <li key={shot.id}>Shot {shot.id}: {shot.status} {shot.videoUrl && /^https:\/\//.test(shot.videoUrl) && <a className="underline text-cyan-300" href={shot.videoUrl}>Download clip</a>} {shot.error && <span role="alert">{shot.error}</span>}</li>)}</ol>}
           {cinematicStatus && <p role="status" className="mt-3 text-sm">{cinematicStatus}</p>}
-          {cinematicUrl && <a href={cinematicUrl} className="block mt-3 text-cyan-300 underline">Download AI-generated MP4</a>}
         </div>
 
         <section id="edit" className="mt-6 border border-zinc-700 rounded-2xl p-4" aria-label="Video sequence editor">
           <h2 className="text-xl font-semibold">Video sequence editor</h2>
-          <p className="text-sm text-zinc-400 mt-2">Combine up to 12 downloaded video clips in order, blend scenes with half-second crossfades, add a soundtrack, and export a WebM movie. Works with your own clips or generated footage.</p>
+          <p className="text-sm text-zinc-400 mt-2">Combine up to 12 downloaded video clips in order, blend scenes with half-second crossfades, add a soundtrack, and export an MP4 or WebM movie, depending on browser support. Works with your own clips or generated footage.</p>
           <label htmlFor="clips" className="block mt-4 text-sm">Video clips (selected order)</label>
           <input id="clips" aria-label="Video clips" type="file" accept="video/*" multiple className="w-full mt-2" onChange={event => setClips(Array.from(event.target.files || []).slice(0,12))} />
           {clips.length > 0 && <ol className="list-decimal ml-5 text-sm mt-2">{clips.map((file,i) => <li key={i}>{file.name}</li>)}</ol>}
@@ -274,7 +179,7 @@ export default function App() {
           <input id="soundtrack-volume" type="range" min="0" max="2" step="0.1" value={soundtrackVolume} onChange={e => setSoundtrackVolume(Number(e.target.value))} className="w-full" />
           <button onClick={exportSequence} disabled={assembling || !clips.length} className="w-full mt-4 bg-emerald-500 text-black py-4 rounded-xl font-bold disabled:opacity-50">{assembling ? `Exporting sequence ${assemblyProgress}%` : "Stitch clips and export movie"}</button>
           {assemblyStatus && <p role="status" className="text-sm mt-3">{assemblyStatus}</p>}
-          {assembledUrl && <div className="mt-4"><video controls playsInline src={assembledUrl} className="w-full rounded-xl" /><a href={assembledUrl} download="BrandNMotion-sequence.webm" className="block mt-2 underline text-cyan-300">Download stitched movie</a></div>}
+          {assembledUrl && <div className="mt-4"><video controls playsInline src={assembledUrl} className="w-full rounded-xl" /><a href={assembledUrl} download={"BrandNMotion-sequence."+assemblyExtension} className="block mt-2 underline text-cyan-300">Download stitched movie</a></div>}
         </section>
 
         {result && (
