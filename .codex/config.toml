@@ -1,0 +1,6 @@
+# Documentation-only connection for trusted Codex checkouts.
+# No API keys, paid generation, or application permissions are configured here.
+[mcp_servers.geminiDocs]
+url = "https://gemini-api-docs-mcp.dev"
+enabled_tools = ["gemini_search_docs", "gemini_get_doc"]
+required = false

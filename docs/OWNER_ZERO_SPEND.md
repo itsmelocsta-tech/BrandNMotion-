@@ -18,5 +18,5 @@ Owner email: itsmelocsta@gmail.com. The production app is deliberately fail-clos
 
 ## Verification
 
-`npm ci --prefix frontend`; `npm run build --prefix frontend`; `node --test frontend/*.test.mjs production/*.test.mjs`.
+`npm ci --prefix frontend`; `npm run build --prefix frontend`; `node --test frontend/*.test.mjs backend/*.test.mjs production/*.test.mjs`.
 Start Vite, then `node tests/live-integration-browser.cjs` and `node tests/local-media-browser.cjs` (both use a mocked session only for browser QA, while owner.test.mjs verifies signed-token checks and zero outbound paid requests). No real production login or provider generation is simulated as a successful live test.

@@ -1,6 +1,8 @@
 name: Video rendering smoke test
 on:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   render:
     runs-on: ubuntu-latest
