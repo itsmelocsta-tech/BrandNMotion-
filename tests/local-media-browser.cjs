@@ -12,11 +12,12 @@ const path=require('node:path');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning')console.log('Browser warning:',m.text())});
   let paid=0;
   const base=process.env.BASE_URL||'http://127.0.0.1:5173';
-  await page.route('**/*',r=>{
+  // Intercept only actual HTTP(S) traffic. WebKit also routes blob: media reads with a wildcard.
+  await page.route(/^https?:\/\//,r=>{
     const url=r.request().url();
     if(url===base+'/api/session')return r.fulfill({json:{authenticated:true,configured:true,email:'itsmelocsta@gmail.com'}});
-    if(url.startsWith(base)&&!url.includes('/api/'))return r.continue();
-    paid++;return r.abort();
+    if(url.startsWith(base+'/')&&!url.includes('/api/'))return r.continue();
+    console.log('Blocked external request:',new URL(url).origin);paid++;return r.abort();
   });
   await page.goto(base);
   if(ios)console.log('WebKit media support',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,recorder:typeof MediaRecorder,stream:typeof HTMLCanvasElement.prototype.captureStream,mp4:MediaRecorder.isTypeSupported('video/mp4'),videoEncoder:typeof VideoEncoder})));

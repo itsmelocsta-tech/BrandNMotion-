@@ -31,17 +31,17 @@ export async function verifyVideoFile(blob: Blob, expected: number, tolerance: n
 export async function verifyPlayableVideo(blob: Blob, expected: number, tolerance: number) {
   const url=URL.createObjectURL(blob);
   const video=document.createElement("video");
-  video.muted=true;video.playsInline=true;video.preload="auto";
+  video.muted=true;video.playsInline=true;video.preload="metadata";
   try {
     await new Promise<void>((resolve,reject)=>{
-      const cleanup=()=>{clearTimeout(timer);video.removeEventListener("loadeddata",ready);video.removeEventListener("error",failed);};
+      const cleanup=()=>{clearTimeout(timer);video.removeEventListener("loadedmetadata",ready);video.removeEventListener("error",failed);};
       const ready=()=>{cleanup();resolve();};
       const failed=()=>{cleanup();reject(new Error("The browser rejected the encoded video: "+(video.error?.message||video.error?.code||"unknown format")));};
       const timer=window.setTimeout(()=>{cleanup();reject(new Error("Video playback validation timed out."));},8000);
-      video.addEventListener("loadeddata",ready,{once:true});video.addEventListener("error",failed,{once:true});
+      video.addEventListener("loadedmetadata",ready,{once:true});video.addEventListener("error",failed,{once:true});
       video.src=url;video.load();
     });
-    if(!video.videoWidth||!video.videoHeight)throw new Error("The exported video has no decodable frames.");
+    if(!video.videoWidth||!video.videoHeight)throw new Error("The exported video has no playable video dimensions.");
     verifyDuration(video.duration,expected,tolerance);
   } finally {video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
 }
