@@ -26,8 +26,9 @@ jobs:
         run: |
           npm run dev --prefix frontend -- --host 127.0.0.1 > /tmp/bnm-vite.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:5173/ >/dev/null && break; sleep 1; done
-          layout=0; media=0
+          layout=0; media=0; director=0
           node tests/live-integration-browser.cjs || layout=$?
           node tests/local-media-browser.cjs || media=$?
-          echo "Layout result: $layout; Media result: $media"
-          test "$layout" = 0 && test "$media" = 0
+          node tests/director-workflow-browser.cjs || director=$?
+          echo "Layout result: $layout; Media result: $media; Director result: $director"
+          test "$layout" = 0 && test "$media" = 0 && test "$director" = 0

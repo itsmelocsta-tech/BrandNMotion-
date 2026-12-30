@@ -197,3 +197,18 @@
   .field select{max-width:100%;min-width:0;text-overflow:ellipsis}
   .studio-header > div,.action-row > *{min-width:0}
 }
+.director-concepts{display:grid;gap:9px;border:0;padding:0;margin:16px 0;min-width:0}
+.director-concepts legend{font-size:16px;font-weight:750;margin-bottom:6px;padding:0}
+.concept-option{display:flex;gap:12px;align-items:flex-start;min-width:0;padding:12px;border:1px solid var(--border);background:var(--panel);border-radius:10px;cursor:pointer}
+.concept-option.chosen{border-color:var(--accent);background:#2b2441}
+.concept-option input,.check-field input{flex:none;accent-color:var(--accent);width:18px;height:18px;margin-top:2px}
+.concept-option span{min-width:0;display:grid;gap:5px;overflow-wrap:anywhere}
+.concept-option small{color:var(--muted);line-height:1.45}
+.check-field{display:flex;align-items:center;gap:10px;min-height:44px}
+.audio-profile{display:grid;gap:10px;padding:12px;background:var(--panel);border-radius:10px;overflow-wrap:anywhere}
+.energy-bars{display:grid;gap:8px;min-width:0}
+.energy-bars>div{display:grid;grid-template-columns:62px minmax(0,1fr) 38px;align-items:center;gap:7px;font-size:12px}
+.energy-bars progress{width:100%;height:12px;accent-color:var(--accent)}
+.preview-plan{display:grid;gap:10px;margin:0 0 14px}
+.preview-plan .field{margin:0}
+.shot-card strong,.plan-summary p{overflow-wrap:anywhere}
