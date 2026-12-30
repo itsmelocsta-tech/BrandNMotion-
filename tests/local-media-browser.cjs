@@ -1,17 +1,19 @@
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'../frontend/node_modules/playwright');
+const {chromium,webkit,devices}=require(process.env.PLAYWRIGHT_MODULE||'../frontend/node_modules/playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 (async()=>{
- const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+ const ios=process.env.BNM_IOS_WEBKIT==="1";
+ const browser=ios?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bnm-media-'));
  try{
-  const page=await browser.newPage({acceptDownloads:true,viewport:{width:390,height:844}});
+  const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let paid=0;
   await page.route('**/api/**',r=>{if(r.request().url().endsWith('/api/session'))return r.fulfill({json:{authenticated:true,configured:true,email:'itsmelocsta@gmail.com'}});paid++;return r.abort()});
   await page.goto(process.env.BASE_URL||'http://127.0.0.1:5173');
+  if(ios)console.log('WebKit media support',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,recorder:typeof MediaRecorder,stream:typeof HTMLCanvasElement.prototype.captureStream,mp4:MediaRecorder.isTypeSupported('video/mp4')})));
   await page.getByLabel('Production brief').fill('AIM — Awareness, intention, motion');
   // Real locally-created photo; not fetched from a provider.
   const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=240;const x=c.getContext('2d');x.fillStyle='#6120a0';x.fillRect(0,0,320,240);x.fillStyle='#fff';x.fillRect(80,80,160,80);return c.toDataURL('image/png').split(',')[1]});
@@ -21,7 +23,7 @@ const path=require('node:path');
   await page.getByLabel('Video shape').selectOption('9:16');
   await page.getByRole('button',{name:'Create free motion preview'}).click();
   const link=page.getByRole('link',{name:'Download preview'});
-  await link.waitFor({timeout:45000});
+  try{await link.waitFor({timeout:45000})}catch(error){console.error('Preview UI feedback:',await page.locator('body').innerText());throw error;}
   const inspect=async element=>{await new Promise((resolve,reject)=>{if(element.readyState>=1)return resolve();element.addEventListener('loadedmetadata',resolve,{once:true});element.addEventListener('error',reject,{once:true})});const b=await(await fetch(element.src)).blob();return {w:element.videoWidth,h:element.videoHeight,duration:element.duration,size:b.size,type:b.type}};
   const info=await page.locator('video').first().evaluate(inspect);
   assert.ok(info.size>5000);assert.equal(info.w,720);assert.equal(info.h,1280);assert.ok(info.duration>0);assert.match(info.type,/video\/(mp4|webm)/);
@@ -32,7 +34,7 @@ const path=require('node:path');
   assert.equal(await page.locator('.clip-list li').count(),2);
   await page.getByLabel('Video shape').selectOption('1:1');
   await page.getByRole('button',{name:'Export finished video'}).click();
-  const output=page.getByRole('link',{name:/Download finished video/});await output.waitFor({timeout:45000});
+  const output=page.getByRole('link',{name:/Download finished video/});try{await output.waitFor({timeout:45000})}catch(error){console.error('Export UI feedback:',await page.locator('body').innerText());throw error;}
   const joined=await page.locator('section[aria-label="Video sequence editor"] video').evaluate(inspect);
   assert.equal(joined.w,720);assert.equal(joined.h,720);assert.ok(joined.size>5000);assert.ok(joined.duration>0);
   assert.equal(paid,0);assert.deepEqual(errors,[]);
