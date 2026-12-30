@@ -15,7 +15,7 @@ function wav(){
  try{
   const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
   const base=process.env.BASE_URL||'http://127.0.0.1:5173';
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning'&&m.text().includes('Direct storyboard'))console.log(m.text());});
   await page.route(/^https?:\/\//,r=>{const url=r.request().url();if(url===base+'/api/session')return r.fulfill({json:{configured:true,authenticated:true,email:'itsmelocsta@gmail.com'}});if(url.startsWith(base+'/')&&!url.includes('/api/'))return r.continue();paid++;return r.abort();});
   await page.goto(base);
   await page.getByLabel('Production brief').fill('A short commercial for AIM; show an arrow and focus on reaching a goal.');

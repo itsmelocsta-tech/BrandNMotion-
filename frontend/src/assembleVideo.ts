@@ -1,5 +1,6 @@
+import {muxSilentStoryboard} from "./muxStoryboard";
 import {canvasSize,videoMime} from "./mediaFormat";
-import {ASSEMBLY_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo} from "./videoTiming";
+import {ASSEMBLY_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo,verifyAudioTrack} from "./videoTiming";
 export type Clip = { file: File; duration: number };
 export type EditOptions = { clips: Clip[]; audio?: File | null; transitionSeconds?: number; soundtrackVolume?: number; aspectRatio?:string; onProgress?: (percent: number) => void };
 export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, soundtrackVolume = 1, aspectRatio="16:9", onProgress }: EditOptions): Promise<Blob> {
@@ -37,6 +38,13 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
     const overlap = Math.max(0, Math.min(1, transitionSeconds, ...durations.map(d=>d/2)));
     const starts = durations.map((_, i) => durations.slice(0, i).reduce((a,b)=>a+b,0) - overlap*i);
     const total = starts[starts.length - 1] + durations[durations.length - 1];
+    // A complete storyboard preview already has its exact video timestamps. Do not re-record it.
+    if(clips.length===1){
+      try{
+        const direct=await muxSilentStoryboard(clips[0],audio,soundtrackVolume,aspectRatio,audioContext,onProgress);
+        if(direct)return direct;
+      }catch(error){console.warn("Direct storyboard soundtrack export unavailable; using sequence recorder.",error);onProgress?.(0);}
+    }
     const canvas = document.createElement("canvas"); [canvas.width,canvas.height] = canvasSize(aspectRatio);
     const ctx = canvas.getContext("2d"); if (!ctx) throw Error("Canvas unavailable.");
     stream = canvas.captureStream(30);
@@ -112,6 +120,7 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
     const blob = await result;
     await verifyVideoFile(blob,total,ASSEMBLY_TOLERANCE);
     await verifyPlayableVideo(blob,total,ASSEMBLY_TOLERANCE);
+    if(audio)await verifyAudioTrack(blob,total,ASSEMBLY_TOLERANCE);
     onProgress?.(100);
     return blob;
   } finally {

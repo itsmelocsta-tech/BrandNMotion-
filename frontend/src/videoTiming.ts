@@ -11,7 +11,7 @@ export function previewTimeline(seconds: number, fps = PREVIEW_FPS) {
 }
 export function verifyDuration(actual: number, expected: number, tolerance: number) {
   if(!Number.isFinite(actual)||!Number.isFinite(expected)||expected<=0||actual<=0||Math.abs(actual-expected)>tolerance) {
-    throw new Error("The video did not finish at the requested duration. Keep BrandNMotion open and retry, or use a current Safari or Chrome browser.");
+    throw new Error("The video did not finish at the requested duration. Expected "+expected.toFixed(2)+"s, received "+actual.toFixed(2)+"s. Keep BrandNMotion open and retry, or use a current Safari or Chrome browser.");
   }
 }
 
@@ -25,6 +25,17 @@ export async function verifyVideoFile(blob: Blob, expected: number, tolerance: n
     if(!track)throw new Error("The export does not contain a video track.");
     verifyDuration(await track.computeDuration(),expected,tolerance);
   } finally {input.dispose();}
+}
+
+/** Ensure a soundtrack export cannot pass verification if its audio track is missing. */
+export async function verifyAudioTrack(blob: Blob, expected: number, tolerance: number) {
+  const {Input,BlobSource,MP4,WEBM}=await import("mediabunny");
+  const input=new Input({formats:[MP4,WEBM],source:new BlobSource(blob)});
+  try{
+    const track=await input.getPrimaryAudioTrack();
+    if(!track)throw Error("Soundtrack track is missing.");
+    verifyDuration(await track.computeDuration(),expected,tolerance);
+  }finally{input.dispose();}
 }
 
 /** Validate browser playback, not merely container structure; Safari can reject a valid-looking file. */
