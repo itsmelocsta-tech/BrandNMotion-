@@ -1,5 +1,5 @@
 import {canvasSize,videoMime} from "./mediaFormat";
-import {previewTimeline,PREVIEW_FPS,PREVIEW_TOLERANCE,startRecorder,verifyVideoFile} from "./videoTiming";
+import {previewTimeline,PREVIEW_FPS,PREVIEW_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo,normalizeSilentPreview} from "./videoTiming";
 export type RenderOptions = { prompt: string; duration?: number; aspectRatio?:string; reference?:File|null; onProgress?: (value: number) => void };
 
 export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", reference, onProgress }: RenderOptions): Promise<Blob> {
@@ -68,7 +68,7 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
         const format=codec==="avc"?new Mp4OutputFormat({fastStart:"in-memory"}):new WebMOutputFormat();
         const target=new BufferTarget();
         const output=new Output({format,target});
-        const source=new CanvasSource(canvas,{codec,quality,keyFrameInterval:2});
+        const source=new CanvasSource(canvas,{codec,quality,keyFrameInterval:2,...(codec==="avc"?{fullCodecString:"avc1.42001f"}:{})});
         output.addVideoTrack(source,{frameRate:PREVIEW_FPS});
         try {
           await output.start();
@@ -85,6 +85,7 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
           if(!target.buffer)throw new Error("The video encoder returned no data.");
           const blob=new Blob([target.buffer],{type:format.mimeType});
           await verifyVideoFile(blob,duration,PREVIEW_TOLERANCE);
+          await verifyPlayableVideo(blob,duration,PREVIEW_TOLERANCE);
           onProgress?.(100);
           return blob;
         } catch(error) {
@@ -93,7 +94,7 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
           throw error;
         }
       }
-      }catch{onProgress?.(0);}
+      }catch(error){console.warn("Timestamped preview not playable; using native recorder.",error);onProgress?.(0);}
     }
     // Compatibility path for browsers without WebCodecs. Verify the actual saved file.
     if(!HTMLCanvasElement.prototype.captureStream || typeof MediaRecorder==="undefined"){
@@ -136,9 +137,17 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
       });
       activeRecorder.stop();
       const blob=await result;
-      await verifyVideoFile(blob,duration,0.35);
+      let verified:Blob;
+      try {
+        await verifyVideoFile(blob,duration,PREVIEW_TOLERANCE);
+        await verifyPlayableVideo(blob,duration,PREVIEW_TOLERANCE);
+        verified=blob;
+      }catch(error){
+        console.warn("Native recorder duration requires normalization.",error);
+        verified=await normalizeSilentPreview(blob,duration);
+      }
       onProgress?.(100);
-      return blob;
+      return verified;
     } finally {
       cancelAnimationFrame(frame);
       if(recorder&&recorder.state!=="inactive")recorder.stop();

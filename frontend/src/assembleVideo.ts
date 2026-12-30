@@ -1,5 +1,5 @@
 import {canvasSize,videoMime} from "./mediaFormat";
-import {ASSEMBLY_TOLERANCE,startRecorder,verifyVideoFile} from "./videoTiming";
+import {ASSEMBLY_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo} from "./videoTiming";
 export type Clip = { file: File; duration: number };
 export type EditOptions = { clips: Clip[]; audio?: File | null; transitionSeconds?: number; soundtrackVolume?: number; aspectRatio?:string; onProgress?: (percent: number) => void };
 export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, soundtrackVolume = 1, aspectRatio="16:9", onProgress }: EditOptions): Promise<Blob> {
@@ -111,6 +111,7 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
     recorder.stop();
     const blob = await result;
     await verifyVideoFile(blob,total,ASSEMBLY_TOLERANCE);
+    await verifyPlayableVideo(blob,total,ASSEMBLY_TOLERANCE);
     onProgress?.(100);
     return blob;
   } finally {
