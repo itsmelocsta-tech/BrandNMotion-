@@ -7,7 +7,6 @@ const fs=require('node:fs/promises');
  try{
   const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
   const base=process.env.BASE_URL||'http://127.0.0.1:5173';
-  if(ios)console.log('WebKit iPhone 17 profile',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,touch:navigator.maxTouchPoints})));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let authenticated=false,paidRequests=0;
   await page.route('**/*',route=>{
@@ -20,6 +19,7 @@ const fs=require('node:fs/promises');
    paidRequests++;return route.fulfill({status:403,json:{error:'Unexpected external provider call'}});
   });
   await page.goto(base);
+  if(ios)console.log('WebKit iPhone 17 profile',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,layoutWidth:document.documentElement.clientWidth,touch:navigator.maxTouchPoints})));
   await page.getByText('Google owner sign-in is awaiting configuration.',{exact:false}).waitFor();
   assert.equal(await page.getByLabel('Production brief').count(),0);
   authenticated=true;
@@ -53,11 +53,17 @@ const fs=require('node:fs/promises');
   await page.reload();
   await page.getByLabel('Edit the shot instructions').waitFor();
   assert.equal(await page.getByLabel('Edit the shot instructions').inputValue(),'Keep the polished hood close-up');
-  for(const width of [320,390,768,1440]){
+  for(const width of (ios?[402,390,320,768,1440]:[320,390,768,1440])){
     await page.setViewportSize({width,height:844});
     for(const stage of ['Your idea','Shot plan','Preview','Edit & export']){
       await page.getByRole('navigation',{name:'Production stages'}).getByRole('button',{name:new RegExp(stage.replace('&','&'))}).click();
-      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Overflow at '+width+'px, '+stage);
+      const view=await page.evaluate(()=>{
+        const root=document.documentElement;
+        const w=root.clientWidth;
+        return {scroll:root.scrollWidth,layout:w,window:innerWidth,visual:visualViewport?.width,actual:screen.width,offenders:[...document.querySelectorAll('body *')].map(el=>({el:el.tagName,cls:el.className?.baseVal??el.className,id:el.id,left:Math.round(el.getBoundingClientRect().left),right:Math.round(el.getBoundingClientRect().right),scroll:el.scrollWidth,client:el.clientWidth})).filter(el=>el.right>w+1||el.left<-1).slice(0,15)};
+      });
+      if(ios)console.log('WebKit layout',width,stage,JSON.stringify(view));
+      assert.ok(view.scroll<=view.layout+1,'Overflow at '+width+'px, '+stage+': '+JSON.stringify(view));
     }
   }
   assert.equal(await page.getByRole('button',{name:'Export finished video'}).isDisabled(),true);
