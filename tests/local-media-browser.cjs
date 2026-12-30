@@ -9,7 +9,7 @@ const path=require('node:path');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bnm-media-'));
  try{
   const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning')console.log('Browser warning:',m.text())});
   let paid=0;
   const base=process.env.BASE_URL||'http://127.0.0.1:5173';
   await page.route('**/*',r=>{
@@ -30,7 +30,7 @@ const path=require('node:path');
   await page.getByRole('button',{name:'Create free motion preview'}).click();
   const link=page.getByRole('link',{name:'Download preview'});
   try{await link.waitFor({timeout:45000})}catch(error){console.error('Preview UI feedback:',await page.locator('body').innerText());throw error;}
-  const inspect=async element=>{await new Promise((resolve,reject)=>{if(element.readyState>=1)return resolve();element.addEventListener('loadedmetadata',resolve,{once:true});element.addEventListener('error',reject,{once:true})});const b=await(await fetch(element.src)).blob();return {w:element.videoWidth,h:element.videoHeight,duration:element.duration,size:b.size,type:b.type}};
+  const inspect=async element=>{await new Promise((resolve,reject)=>{if(element.readyState>=1)return resolve();element.addEventListener('loadedmetadata',resolve,{once:true});element.addEventListener('error',()=>reject(new Error('Video playback failed: '+(element.error?.message||element.error?.code))),{once:true})});const b=await(await fetch(element.src)).blob();return {w:element.videoWidth,h:element.videoHeight,duration:element.duration,size:b.size,type:b.type}};
   const info=await page.locator('video').first().evaluate(inspect);
   assert.ok(info.size>5000);assert.equal(info.w,720);assert.equal(info.h,1280);assert.ok(Math.abs(info.duration-5)<=0.1,'5s preview exported '+info.duration+' seconds');assert.match(info.type,/video\/(mp4|webm)/);
   const event=page.waitForEvent('download');await link.click();const download=await event;const file=path.join(dir,download.suggestedFilename());await download.saveAs(file);
