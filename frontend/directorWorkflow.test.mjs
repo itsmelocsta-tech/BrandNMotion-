@@ -59,3 +59,11 @@ test('saved drafts retain source metadata and approval; edits or stale plan revo
   assert.equal(parseDraft(JSON.stringify({...d,planStale:true})).planApproved,false);
   for(const duration of [4,6,8])assert.equal(parseDraft(JSON.stringify({...d,duration})).duration,duration);
 });
+
+test('N2 It no-slow-motion language does not force calm, and explicit style guides pace',()=>{
+  const p=planShots('Comedic character reveal; no slow motion; preserve the original voice',3,'film',15,{style:'Energetic animated comedy'});
+  assert.ok(p.shots.every(s=>!s.camera.includes('Slow stable')));
+  assert.ok(p.shots.every(s=>s.camera.includes('Controlled tracking')));
+  const fallback=planShots('Character reveal; no slow motion',3,'film',15);
+  assert.ok(fallback.shots.every(s=>!s.camera.includes('Slow stable')));
+});

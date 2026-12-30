@@ -17,15 +17,20 @@ const clean=(s:string|undefined,max=400)=>s?.trim().replace(/\s+/g,' ').slice(0,
 const sourceParts=(brief:string)=>brief.split(/\n+|(?<=[.!?])\s+|;\s*|\s+then\s+|\s+followed by\s+/i).map(s=>s.trim()).filter(Boolean);
 const calmPattern=/\b(calm|peaceful|quiet|relax(?:ing|ed)?|gentle|meditat\w*|reflect\w*|grief|healing|sunrise|serene|slow|soft|intimate)\b/i;
 const energyPattern=/\b(fast|energetic|high.energy|exciting|dance|club|hype|chase|action|adrenaline|intense|upbeat|celebrat\w*)\b/i;
-const moods=(brief:string, audio?:AudioProfile|null)=>{
-  if(calmPattern.test(brief))return {name:'Reflective / calm',direction:'Patient movement, clear compositions, natural pauses, gentle visual transitions',camera:'Slow stable push or composed stationary framing',sound:'Quiet natural ambience; avoid intrusive effects'};
-  if(energyPattern.test(brief))return {name:'Energetic',direction:'Confident movement and crisp visual accents; keep action readable and grounded',camera:'Controlled tracking or purposeful quick reframing',sound:'Action-synced accents; avoid covering dialogue'};
+// Do not treat 'no slow motion' as a request for a slow video; explicit visual style wins.
+const positiveMoodText=(value:string)=>value.replace(/\b(?:no|not|avoid|without|never)\s+(?:any\s+)?(?:slow[- ]motion|slow|calm|quiet|gentle|soft|fast|energetic|intense|upbeat)\b/gi,'');
+const moods=(brief:string, audio?:AudioProfile|null, style?:string)=>{
+  const preferred=positiveMoodText(style||'');
+  const requested=positiveMoodText(brief);
+  const moodText=calmPattern.test(preferred)||energyPattern.test(preferred)?preferred:requested;
+  if(calmPattern.test(moodText)&&!energyPattern.test(moodText))return {name:'Reflective / calm',direction:'Patient movement, clear compositions, natural pauses, gentle visual transitions',camera:'Slow stable push or composed stationary framing',sound:'Quiet natural ambience; avoid intrusive effects'};
+  if(energyPattern.test(moodText))return {name:'Energetic',direction:'Confident movement and crisp visual accents; keep action readable and grounded',camera:'Controlled tracking or purposeful quick reframing',sound:'Action-synced accents; avoid covering dialogue'};
   if(audio&&audio.dynamicRange>=10)return {name:'Dynamic contrast',direction:'Alternate restrained sections and stronger visual emphasis following the measured energy changes',camera:'Stable subject framing with motivated camera motion',sound:'Use the uploaded track as timing reference; keep its original audio'};
   return {name:'Natural / polished',direction:'Purposeful camera movement, readable action, consistent lighting and natural pacing',camera:'Stable composed movement with a clear point of interest',sound:'Location ambience and motivated action sounds'};
 };
 export function makeConcepts(brief:string,workflow:Workflow,opts:DirectorOptions={}):Concept[]{
   const anchor=clean(sourceParts(brief)[0],125)||'your supplied idea';
-  const m=moods(brief,opts.audioProfile);
+  const m=moods(brief,opts.audioProfile,opts.style);
   const variants:Record<Workflow,Array<[string,string,string]>>={
     commercial:[['Customer benefit','Show the supplied product or service in use, then the outcome and call to action.','Lead with a customer need or product hook; demonstrate the supplied benefit before the CTA.'],['Product hero','Use product or service detail, texture and a clean final brand frame.','Lead with a hero composition; reveal credible details and finish with a readable CTA.'],['Mini-story','Structure the commercial around a brief before-to-after or everyday use moment.','Show a plausible beginning and outcome only where supported by the brief; finish with the CTA.']],
     music:[['Performance-driven','Show the artist or approved subject with visual accents tied to the music.','Performance-first composition; use the supplied lyrics and audio energy without inventing lyrics.'],['Visual narrative','Develop an image motif from the supplied story or lyrics.','Carry one coherent visual metaphor through meaningful changes; preserve the original song meaning.'],['Atmosphere & rhythm','Emphasize color, texture, movement and dynamics.','Alternate visual intensity using supplied mood and measured audio energy, if available.']],
@@ -79,7 +84,7 @@ export function planShots(description:string,shotCount=4,workflow:Workflow="brol
   if(opts.audioProfile)notes.push('Audio energy and duration are measured locally; no speech, lyrics, key, or genre recognition is claimed.');
   if(workflow==='music'&&!opts.audioProfile)notes.push('No audio measurement supplied. Use the provided lyrics and mood; no audio has been analyzed.');
   const concept=makeConcepts(idea,workflow,opts).find(c=>c.id===opts.conceptId)||makeConcepts(idea,workflow,opts)[0];
-  const mood=moods(idea,opts.audioProfile);
+  const mood=moods(idea,opts.audioProfile,opts.style);
   const continuity="Keep the same lead character, clothing, face, hairstyle, product, location geography, time of day, weather and visual style throughout. Preserve the creator’s supplied facts, original wording and identities. No surprise characters, altered faces, extra limbs, invented claims, new dialogue or unrequested objects."+
     (opts.referenceName?" Use the attached reference ("+clean(opts.referenceName,180)+") as the visual source of truth; preserve its identity, proportions, wardrobe and style.":"")+
     (opts.continuityNotes?" Creator's continuity lock: "+clean(opts.continuityNotes,700)+".":"");
