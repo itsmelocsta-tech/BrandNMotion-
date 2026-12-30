@@ -41,19 +41,19 @@ function wav(){
   await page.getByRole('button',{name:'Approve storyboard & preview'}).click();
   await page.getByLabel('Preview scope').selectOption('selected');
   await page.getByRole('button',{name:'Render storyboard preview'}).click();
-  const output=page.getByRole('link',{name:'Download preview'});await output.waitFor({timeout:65000});
+  const output=page.getByRole('link',{name:'Download preview'});try{await output.waitFor({timeout:65000})}catch(e){console.error('Selected shot feedback:',await page.locator('body').innerText());throw e;}
   const duration=async()=>page.getByLabel('Your motion preview').evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve(v.duration);const timer=setTimeout(()=>reject(Error('Metadata timeout')),10000);v.addEventListener('loadedmetadata',()=>{clearTimeout(timer);resolve(v.duration)},{once:true});v.addEventListener('error',()=>reject(Error('Playback failed')),{once:true})}));
   const shotDuration=await duration();assert.ok(Math.abs(shotDuration-3)<=.1);
   await page.getByLabel('Preview scope').selectOption('storyboard');
   await page.getByRole('button',{name:'Render storyboard preview'}).click();
-  await output.waitFor({timeout:80000});
+  try{await output.waitFor({timeout:80000})}catch(e){console.error('Storyboard render feedback:',await page.locator('body').innerText());throw e;}
   const fullDuration=await duration();assert.ok(Math.abs(fullDuration-15)<=.1);
   await page.getByRole('button',{name:'Add preview to editor'}).click();
   await page.getByRole('button',{name:'Use analyzed source audio as soundtrack'}).click();
   await page.getByText('Estimated finished runtime: 15.0 seconds including blends.').waitFor();
   await page.getByRole('button',{name:'Export finished video'}).click();
   const finished=page.getByRole('link',{name:/Download finished video/});
-  await finished.waitFor({timeout:65000});
+  try{await finished.waitFor({timeout:65000})}catch(e){console.error('Editor export feedback:',await page.locator('body').innerText());throw e;}
   const finalDuration=await page.getByLabel('Your finished video').evaluate(v=>new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve(v.duration);v.addEventListener('loadedmetadata',()=>resolve(v.duration),{once:true});v.addEventListener('error',()=>reject(Error('Playback failed')),{once:true})}));
   assert.ok(Math.abs(finalDuration-15)<=.5);
   assert.equal(paid,0);assert.deepEqual(errors,[]);
