@@ -6,7 +6,7 @@ export const workflowDirections = {
   narration: ["Introduce the first supplied narration beat","Illustrate the next narration beat","Show supporting visual evidence or metaphor","Resolve the final narration beat"]
 } as const;
 export type Workflow = keyof typeof workflowDirections;
-export type PlannedShot = { id: number; title: string; prompt: string; seconds: number; camera: string; sound: string };
+export type PlannedShot = { id: number; title: string; prompt: string; seconds: number; camera: string; sound: string; beat?: string };
 export type ShotPlan = { description: string; continuity: string; shots: PlannedShot[]; totalSeconds: number };
 export function planShots(description: string, shotCount = 4, workflow: Workflow = "broll", targetSeconds?: number): ShotPlan {
   const idea = description.trim();
@@ -21,6 +21,7 @@ export function planShots(description: string, shotCount = 4, workflow: Workflow
   const beats = workflow === "broll" ? legacyBeats : workflowDirections[workflow];
   const shots = Array.from({length: count}, (_, i) => ({
     id: i + 1, title: "Shot " + (i + 1), seconds: durations[i],
+    beat: beats[Math.min(beats.length - 1,Math.floor(i*beats.length/count))],
     camera: cameras[i], sound: i === 0 ? "Establish location ambience" : "Continue ambience and action sounds without abrupt changes",
     prompt: "Scene concept: " + idea + ". Workflow: " + workflow + ". " + beats[Math.min(beats.length - 1,Math.floor(i*beats.length/count))] + ". Camera: " + cameras[i] + ". " + continuity + " Exactly one continuous "+durations[i]+"-second shot. Preserve spatial and emotional continuity with adjacent shots."
   }));
