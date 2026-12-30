@@ -56,6 +56,19 @@ const path=require('node:path');
   const long=await page.locator('video').first().evaluate(inspect);
   assert.equal(long.w,1280);assert.equal(long.h,720);
   assert.ok(Math.abs(long.duration-10)<=0.1,'10s preview exported '+long.duration+' seconds');
+  // Source-clip audio and startup delay regression: real H.264/AAC test media.
+  await page.getByRole('button',{name:'Edit my clips'}).click();
+  for(let i=await page.locator('.clip-list li').count();i>0;i--)await page.getByRole('button',{name:'Remove clip '+i}).click();
+  await page.getByLabel('Video clips').setInputFiles([path.join(__dirname,'fixtures','sequence-purple.mp4'),path.join(__dirname,'fixtures','sequence-green.mp4')]);
+  await page.getByText('Estimated finished runtime: 11.5 seconds including blends.').waitFor({timeout:20000});
+  // Delayed HTML media startup must not move the encoded clip timeline.
+  await page.evaluate(()=>{const play=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){return play.call(this).then(()=>new Promise(resolve=>setTimeout(resolve,2700)));};});
+  await page.getByRole('button',{name:'Export finished video'}).click();
+  try{await output.waitFor({timeout:90000})}catch(error){console.error('Real audio clip export feedback:',await page.locator('body').innerText());throw error;}
+  const real=await page.getByLabel('Your finished video').evaluate(inspect);
+  assert.ok(Math.abs(real.duration-11.5)<=.5,'Real clip export duration mismatch: '+real.duration);
+  assert.equal(real.w,1280);assert.equal(real.h,720);
+  console.log('PASS: two source MP4 clips with AAC audio, delayed playback startup and exact sequence output',real);
   assert.equal(paid,0);assert.deepEqual(errors,[]);
   console.log('PASS: 10s landscape preview exact runtime',long);
  }finally{await browser.close();await fs.rm(dir,{recursive:true,force:true})}

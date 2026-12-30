@@ -1,3 +1,4 @@
+import {timestampedAssembly} from "./timestampedAssembly";
 import {muxSilentStoryboard} from "./muxStoryboard";
 import {canvasSize,videoMime} from "./mediaFormat";
 import {ASSEMBLY_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo,verifyAudioTrack} from "./videoTiming";
@@ -45,6 +46,11 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
         if(direct)return direct;
       }catch(error){console.warn("Direct storyboard soundtrack export unavailable; using sequence recorder.",error);onProgress?.(0);}
     }
+    // Prefer a deterministic render; audio/video playback startup can be seconds late for real clips.
+    try{
+      const timestamped=await timestampedAssembly(clips,durations,starts,overlap,total,aspectRatio,audio,soundtrackVolume,audioContext,onProgress);
+      if(timestamped)return timestamped;
+    }catch(error){console.warn("Timestamped clip export unavailable; using sequence recorder.",error);onProgress?.(0);}
     const canvas = document.createElement("canvas"); [canvas.width,canvas.height] = canvasSize(aspectRatio);
     const ctx = canvas.getContext("2d"); if (!ctx) throw Error("Canvas unavailable.");
     stream = canvas.captureStream(30);
