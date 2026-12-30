@@ -181,3 +181,19 @@
   .studio-header h1{font-size:18px!important}
 }
 @media(prefers-reduced-motion:reduce){.studio *{scroll-behavior:auto!important;transition:none!important}}
+
+/* Keep Safari's intrinsic control/text widths inside the mobile stage. Opacity-
+   hidden upload/radio inputs still cover their own controls, not the page. */
+@media (max-width:660px){
+  .studio{overflow-x:clip}
+  .studio-layout,.examples,.disclosure-content,.shot-detail{grid-template-columns:minmax(0,1fr)}
+  .studio-layout > *, .studio-nav > *, .stage-content > *, .panel > *,
+  .examples button,.choice,.step,.primary,.secondary,.text-button,.small-link{
+    min-width:0;max-width:100%;
+  }
+  .examples button,.choice,.step,.primary,.secondary,.text-button,.small-link{
+    overflow-wrap:anywhere;
+  }
+  .field select{max-width:100%;min-width:0;text-overflow:ellipsis}
+  .studio-header > div,.action-row > *{min-width:0}
+}

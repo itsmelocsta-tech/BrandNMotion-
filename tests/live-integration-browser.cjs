@@ -64,6 +64,7 @@ const fs=require('node:fs/promises');
       });
       if(ios)console.log('WebKit layout',width,stage,JSON.stringify(view));
       assert.ok(view.scroll<=view.layout+1,'Overflow at '+width+'px, '+stage+': '+JSON.stringify(view));
+      assert.equal(view.offenders.length,0,'Elements outside the layout at '+width+'px, '+stage+': '+JSON.stringify(view.offenders));
     }
   }
   assert.equal(await page.getByRole('button',{name:'Export finished video'}).isDisabled(),true);
