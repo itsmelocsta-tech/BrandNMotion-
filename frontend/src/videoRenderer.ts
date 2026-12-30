@@ -1,30 +1,18 @@
 import {canvasSize,videoMime} from "./mediaFormat";
+import {previewTimeline,PREVIEW_FPS,PREVIEW_TOLERANCE,startRecorder,verifyVideoFile} from "./videoTiming";
 export type RenderOptions = { prompt: string; duration?: number; aspectRatio?:string; reference?:File|null; onProgress?: (value: number) => void };
 
 export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", reference, onProgress }: RenderOptions): Promise<Blob> {
-  if (!HTMLCanvasElement.prototype.captureStream || typeof MediaRecorder === "undefined") {
-    throw new Error("Video recording is not supported in this browser. Try current Chrome or Edge.");
-  }
-  const mimeType = videoMime();
-  if (!mimeType) throw new Error("This browser does not support MP4 or WebM video recording.");
+  const timeline=previewTimeline(duration);
   const canvas = document.createElement("canvas");
   [canvas.width,canvas.height] = canvasSize(aspectRatio);
   let photo:ImageBitmap|undefined;
   if(reference){if(!reference.type.startsWith("image/"))throw Error("Choose a valid image.");photo=await createImageBitmap(reference);}
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Unable to initialize video canvas.");
-  const stream = canvas.captureStream(30);
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 });
-  const chunks: BlobPart[] = [];
-  const output = new Promise<Blob>((resolve, reject) => {
-    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-    recorder.onerror = () => reject(new Error("Video encoder failed."));
-    recorder.onstop = () => chunks.length ? resolve(new Blob(chunks, { type: mimeType })) : reject(new Error("No video data was recorded."));
-  });
   const words = prompt.trim().split(/\s+/).filter(Boolean);
   const captions = [words.slice(0, 7).join(" "), words.slice(7, 15).join(" "), words.slice(15, 23).join(" ")].filter(Boolean);
   if (!captions.length) captions.push("BrandNMotion Studio");
-  let started = 0;
   const draw = (elapsed: number) => {
     const t = Math.min(1, elapsed / (duration * 1000));
     const w = canvas.width, h = canvas.height;
@@ -67,25 +55,94 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
     ctx.fillText("CINEMATIC MOTION PREVIEW", w / 2, h*.87, w*.9);
     ctx.fillStyle = "#22d3ee";
     ctx.fillRect(0, h - 9, w * t, 9);
-    onProgress?.(Math.round(t * 100));
   };
-  draw(0);
-  recorder.start(250);
-  started=performance.now();
   try {
-  await new Promise<void>((resolve, reject) => {
-    let frame = 0;
-    const tick = () => {
-      if (recorder.state === "inactive") { reject(new Error("Recording stopped unexpectedly.")); return; }
-      const elapsed = performance.now() - started;
-      draw(elapsed);
-      if (elapsed >= duration * 1000) { resolve(); return; }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    recorder.addEventListener("error", () => { cancelAnimationFrame(frame); reject(new Error("Video recording failed.")); }, { once: true });
-  }).finally(() => { if (recorder.state !== "inactive") recorder.stop(); });
-  const blob = await output;
-  return blob;
-  } finally {stream.getTracks().forEach(track => track.stop());photo?.close();}
+    // Generate timestamped frames instead of measuring encoder startup or wall-clock time.
+    // Modern Safari and Chromium can create an exact-length file entirely on-device.
+    if(typeof VideoEncoder!=="undefined" && typeof VideoFrame!=="undefined"){
+      try {
+      const {CanvasSource,Output,BufferTarget,Mp4OutputFormat,WebMOutputFormat,Quality,getFirstEncodableVideoCodec}=await import("mediabunny");
+      const quality=new Quality({bitrate:3_000_000});
+      const codec=await getFirstEncodableVideoCodec(["avc","vp9","vp8"],{width:canvas.width,height:canvas.height,frameRate:PREVIEW_FPS,quality});
+      if(codec){
+        const format=codec==="avc"?new Mp4OutputFormat({fastStart:"in-memory"}):new WebMOutputFormat();
+        const target=new BufferTarget();
+        const output=new Output({format,target});
+        const source=new CanvasSource(canvas,{codec,quality,keyFrameInterval:2});
+        output.addVideoTrack(source,{frameRate:PREVIEW_FPS});
+        try {
+          await output.start();
+          for(let frame=0;frame<timeline.frames;frame++){
+            draw((frame===timeline.frames-1?duration:frame*timeline.frameDuration)*1000);
+            await source.add(frame*timeline.frameDuration,timeline.frameDuration,{keyFrame:frame%(PREVIEW_FPS*2)===0});
+            // Keep the UI responsive and bound encoding work rather than queuing every frame.
+            if(frame%6===0){
+              onProgress?.(Math.min(98,Math.round(100*(frame+1)/timeline.frames)));
+              await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+            }
+          }
+          await output.finalize();
+          if(!target.buffer)throw new Error("The video encoder returned no data.");
+          const blob=new Blob([target.buffer],{type:format.mimeType});
+          await verifyVideoFile(blob,duration,PREVIEW_TOLERANCE);
+          onProgress?.(100);
+          return blob;
+        } catch(error) {
+          // Release failed encoders before falling back. Never return an unverified file.
+          if(output.state!=="finalized"&&output.state!=="canceled")await output.cancel().catch(()=>{});
+          throw error;
+        }
+      }
+      }catch{onProgress?.(0);}
+    }
+    // Compatibility path for browsers without WebCodecs. Verify the actual saved file.
+    if(!HTMLCanvasElement.prototype.captureStream || typeof MediaRecorder==="undefined"){
+      throw new Error("This browser cannot encode video. Try current Safari or Chrome.");
+    }
+    const mimeType=videoMime();
+    if(!mimeType)throw new Error("This browser does not support MP4 or WebM recording.");
+    const stream=canvas.captureStream(PREVIEW_FPS);
+    let recorder:MediaRecorder|undefined;
+    let frame=0;
+    try {
+      recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:3_000_000});
+      const activeRecorder=recorder;
+      const chunks:BlobPart[]=[];
+      const result=new Promise<Blob>((resolve,reject)=>{
+        activeRecorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
+        activeRecorder.onerror=()=>reject(new Error("Video encoder failed."));
+        activeRecorder.onstop=()=>chunks.length?resolve(new Blob(chunks,{type:mimeType})):reject(new Error("No video data was recorded."));
+      });
+      // Observe rejection even if starting/animation fails before we await the file.
+      void result.catch(()=>{});
+      draw(0);
+      await startRecorder(activeRecorder);
+      const started=performance.now();
+      await new Promise<void>((resolve,reject)=>{
+        const tick=()=>{
+          if(activeRecorder.state==="inactive"){reject(new Error("Recording stopped unexpectedly."));return;}
+          const elapsed=performance.now()-started;
+          draw(elapsed);onProgress?.(Math.min(98,Math.round(elapsed/duration/10)));
+          if(elapsed>=duration*1000){resolve();return;}
+          frame=requestAnimationFrame(tick);
+        };
+        const timer=window.setTimeout(()=>reject(new Error("Video recording stalled. Keep this tab open and retry.")),duration*1000+15000);
+        const failure=()=>reject(new Error("Video recording failed."));
+        activeRecorder.addEventListener("error",failure,{once:true});
+        void result.catch(reject);
+        frame=requestAnimationFrame(tick);
+        // Clean up timeout and listener when recording stops or errors.
+        activeRecorder.addEventListener("stop",()=>{clearTimeout(timer);activeRecorder.removeEventListener("error",failure);},{once:true});
+      });
+      activeRecorder.stop();
+      const blob=await result;
+      await verifyVideoFile(blob,duration,0.35);
+      onProgress?.(100);
+      return blob;
+    } finally {
+      cancelAnimationFrame(frame);
+      if(recorder&&recorder.state!=="inactive")recorder.stop();
+      stream.getTracks().forEach(track=>track.stop());
+    }
+  } finally {photo?.close();}
 }

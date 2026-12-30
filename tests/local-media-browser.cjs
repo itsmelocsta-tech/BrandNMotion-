@@ -11,9 +11,15 @@ const path=require('node:path');
   const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let paid=0;
-  await page.route('**/api/**',r=>{if(r.request().url().endsWith('/api/session'))return r.fulfill({json:{authenticated:true,configured:true,email:'itsmelocsta@gmail.com'}});paid++;return r.abort()});
-  await page.goto(process.env.BASE_URL||'http://127.0.0.1:5173');
-  if(ios)console.log('WebKit media support',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,recorder:typeof MediaRecorder,stream:typeof HTMLCanvasElement.prototype.captureStream,mp4:MediaRecorder.isTypeSupported('video/mp4')})));
+  const base=process.env.BASE_URL||'http://127.0.0.1:5173';
+  await page.route('**/*',r=>{
+    const url=r.request().url();
+    if(url===base+'/api/session')return r.fulfill({json:{authenticated:true,configured:true,email:'itsmelocsta@gmail.com'}});
+    if(url.startsWith(base)&&!url.includes('/api/'))return r.continue();
+    paid++;return r.abort();
+  });
+  await page.goto(base);
+  if(ios)console.log('WebKit media support',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,recorder:typeof MediaRecorder,stream:typeof HTMLCanvasElement.prototype.captureStream,mp4:MediaRecorder.isTypeSupported('video/mp4'),videoEncoder:typeof VideoEncoder})));
   await page.getByLabel('Production brief').fill('AIM — Awareness, intention, motion');
   // Real locally-created photo; not fetched from a provider.
   const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=240;const x=c.getContext('2d');x.fillStyle='#6120a0';x.fillRect(0,0,320,240);x.fillStyle='#fff';x.fillRect(80,80,160,80);return c.toDataURL('image/png').split(',')[1]});
@@ -26,7 +32,7 @@ const path=require('node:path');
   try{await link.waitFor({timeout:45000})}catch(error){console.error('Preview UI feedback:',await page.locator('body').innerText());throw error;}
   const inspect=async element=>{await new Promise((resolve,reject)=>{if(element.readyState>=1)return resolve();element.addEventListener('loadedmetadata',resolve,{once:true});element.addEventListener('error',reject,{once:true})});const b=await(await fetch(element.src)).blob();return {w:element.videoWidth,h:element.videoHeight,duration:element.duration,size:b.size,type:b.type}};
   const info=await page.locator('video').first().evaluate(inspect);
-  assert.ok(info.size>5000);assert.equal(info.w,720);assert.equal(info.h,1280);assert.ok(info.duration>0);assert.match(info.type,/video\/(mp4|webm)/);
+  assert.ok(info.size>5000);assert.equal(info.w,720);assert.equal(info.h,1280);assert.ok(Math.abs(info.duration-5)<=0.1,'5s preview exported '+info.duration+' seconds');assert.match(info.type,/video\/(mp4|webm)/);
   const event=page.waitForEvent('download');await link.click();const download=await event;const file=path.join(dir,download.suggestedFilename());await download.saveAs(file);
   await page.getByRole('button',{name:'Add preview to editor'}).click();
   await page.getByLabel('Video clips').setInputFiles([file]);
@@ -36,8 +42,19 @@ const path=require('node:path');
   await page.getByRole('button',{name:'Export finished video'}).click();
   const output=page.getByRole('link',{name:/Download finished video/});try{await output.waitFor({timeout:45000})}catch(error){console.error('Export UI feedback:',await page.locator('body').innerText());throw error;}
   const joined=await page.locator('section[aria-label="Video sequence editor"] video').evaluate(inspect);
-  assert.equal(joined.w,720);assert.equal(joined.h,720);assert.ok(joined.size>5000);assert.ok(joined.duration>0);
+  assert.equal(joined.w,720);assert.equal(joined.h,720);assert.ok(joined.size>5000);assert.ok(Math.abs(joined.duration-(info.duration*2-0.5))<=0.5,'Stitched export duration mismatch: '+joined.duration);
+  console.log('PASS: 5s photo preview and duration-checked local sequence export',info,joined);
+  await page.getByRole('navigation',{name:'Production stages'}).getByRole('button',{name:/Preview/}).click();
+  await page.getByRole('button',{name:'Remove photo'}).click();
+  await page.getByLabel('Video shape').selectOption('16:9');
+  await page.getByLabel('Video length').selectOption('10');
+  const previous=await page.getByRole('link',{name:'Download preview'}).getAttribute('href');
+  await page.getByRole('button',{name:'Create free motion preview'}).click();
+  await page.waitForFunction(old=>{const link=document.querySelector('a[download^="BrandNMotion-preview"]');return link&&link.getAttribute('href')!==old;},previous,{timeout:90000});
+  const long=await page.locator('video').first().evaluate(inspect);
+  assert.equal(long.w,1280);assert.equal(long.h,720);
+  assert.ok(Math.abs(long.duration-10)<=0.1,'10s preview exported '+long.duration+' seconds');
   assert.equal(paid,0);assert.deepEqual(errors,[]);
-  console.log('PASS: real photo motion export + local sequence export',info,joined);
+  console.log('PASS: 10s landscape preview exact runtime',long);
  }finally{await browser.close();await fs.rm(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});
