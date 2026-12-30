@@ -1,13 +1,15 @@
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'../frontend/node_modules/playwright');
+const {chromium,webkit,devices}=require(process.env.PLAYWRIGHT_MODULE||'../frontend/node_modules/playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 (async()=>{
- const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+ const ios=process.env.BNM_IOS_WEBKIT==="1";
+ const browser=ios?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bnm-media-'));
  try{
-  const page=await browser.newPage({acceptDownloads:true,viewport:{width:390,height:844}});
+  const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
+  if(ios)console.log('WebKit iPhone 17 profile',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,touch:navigator.maxTouchPoints})));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let paid=0;
   await page.route('**/api/**',r=>{if(r.request().url().endsWith('/api/session'))return r.fulfill({json:{authenticated:true,configured:true,email:'itsmelocsta@gmail.com'}});paid++;return r.abort()});

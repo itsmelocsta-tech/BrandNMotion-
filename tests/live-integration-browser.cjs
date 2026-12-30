@@ -1,11 +1,13 @@
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'../frontend/node_modules/playwright');
+const {chromium,webkit,devices}=require(process.env.PLAYWRIGHT_MODULE||'../frontend/node_modules/playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 (async()=>{
- const browser=await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+ const ios=process.env.BNM_IOS_WEBKIT==="1";
+ const browser=ios?await webkit.launch({headless:true}):await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
  try{
-  const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});
+  const page=await browser.newPage({...(ios?devices['iPhone 17']:{viewport:{width:390,height:844}}),acceptDownloads:true});
   const base=process.env.BASE_URL||'http://127.0.0.1:5173';
+  if(ios)console.log('WebKit iPhone 17 profile',await page.evaluate(()=>({userAgent:navigator.userAgent,width:innerWidth,touch:navigator.maxTouchPoints})));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let authenticated=false,paidRequests=0;
   await page.route('**/*',route=>{

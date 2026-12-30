@@ -1,0 +1,30 @@
+name: iOS Safari-engine regression
+on:
+  push:
+    branches: [qa/ios-webkit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios-webkit:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --prefix frontend --no-audit --no-fund
+      - run: npm run build --prefix frontend
+      - run: cd frontend && npx playwright install webkit
+      - name: iPhone 17 profile with WebKit on macOS (mock owner login, no paid providers)
+        env:
+          BNM_IOS_WEBKIT: '1'
+        run: |
+          npm run dev --prefix frontend -- --host 127.0.0.1 > /tmp/bnm-vite.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:5173/ >/dev/null && break; sleep 1; done
+          node tests/live-integration-browser.cjs
+          node tests/local-media-browser.cjs
