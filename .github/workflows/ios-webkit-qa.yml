@@ -1,7 +1,7 @@
 name: iOS Safari-engine regression
 on:
   push:
-    branches: [qa/ios-webkit]
+    branches: [main, qa/ios-webkit, 'fix/**']
   workflow_dispatch:
 permissions:
   contents: read

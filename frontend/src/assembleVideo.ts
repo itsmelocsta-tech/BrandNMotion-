@@ -1,4 +1,5 @@
 import {canvasSize,videoMime} from "./mediaFormat";
+import {ASSEMBLY_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo} from "./videoTiming";
 export type Clip = { file: File; duration: number };
 export type EditOptions = { clips: Clip[]; audio?: File | null; transitionSeconds?: number; soundtrackVolume?: number; aspectRatio?:string; onProgress?: (percent: number) => void };
 export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, soundtrackVolume = 1, aspectRatio="16:9", onProgress }: EditOptions): Promise<Blob> {
@@ -15,6 +16,9 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
   let frame = 0;
   let stream: MediaStream | undefined;
   try {
+    // Initialize audio while the export button's user gesture is still active (important on iOS).
+    audioContext = new AudioContext();
+    await audioContext.resume();
     for (const clip of clips) {
       if (!clip.file.type.startsWith("video/")) throw Error("Only video files can be added as clips.");
       const url = URL.createObjectURL(clip.file); urls.push(url);
@@ -36,7 +40,6 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
     const canvas = document.createElement("canvas"); [canvas.width,canvas.height] = canvasSize(aspectRatio);
     const ctx = canvas.getContext("2d"); if (!ctx) throw Error("Canvas unavailable.");
     stream = canvas.captureStream(30);
-    audioContext = new AudioContext();
     const destination = audioContext.createMediaStreamDestination();
     for (const video of elements) {
       const source=audioContext.createMediaElementSource(video);
@@ -54,7 +57,6 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
       source.connect(gain);gain.connect(destination);
     }
     stream.addTrack(destination.stream.getAudioTracks()[0]);
-    await audioContext.resume();
     const chunks: BlobPart[] = [];
     recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 });
     const result = new Promise<Blob>((resolve, reject) => {
@@ -62,14 +64,16 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
       recorder!.onerror = () => reject(Error("MediaRecorder failed."));
       recorder!.onstop = () => chunks.length ? resolve(new Blob(chunks, { type: mimeType })) : reject(Error("Empty export."));
     });
-    // Start all tracks at the same timeline origin.
+    // Start encoding before the clip clock; asynchronous recorder startup must not cut off content.
+    void result.catch(()=>{});
+    ctx.fillStyle="#000";ctx.fillRect(0,0,canvas.width,canvas.height);
+    await startRecorder(recorder);
     clipGains[0].gain.value=1;
     await elements[0].play();
-    if (audioElement) await audioElement.play();
-    const origin = performance.now();
-    recorder.start(250);
+    if(audioElement)await audioElement.play();
+    const origin=performance.now();
     await new Promise<void>((resolve, reject) => {
-      let previous = -1;
+      let previous = 0;
       const tick = () => {
         const t = Math.min(total, (performance.now() - origin) / 1000);
         const active = starts.findLastIndex(start => start <= t);
@@ -77,7 +81,7 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
         if (index !== previous) {
           previous = index;
           elements[index].currentTime = Math.max(0, t - starts[index]);
-          elements[index].play().catch(() => {});
+          void elements[index].play().catch(()=>reject(new Error("A video clip could not play. Keep this tab open and retry.")));
         }
         const fade=index>0&&overlap>0?Math.max(0,Math.min(1,(t-starts[index])/overlap)):1;
         clipGains.forEach((gain,i)=>{
@@ -106,7 +110,9 @@ export async function assembleVideo({ clips, audio, transitionSeconds = 0.5, sou
     });
     recorder.stop();
     const blob = await result;
-    if (blob.size < 1000) throw Error("Export was unexpectedly small.");
+    await verifyVideoFile(blob,total,ASSEMBLY_TOLERANCE);
+    await verifyPlayableVideo(blob,total,ASSEMBLY_TOLERANCE);
+    onProgress?.(100);
     return blob;
   } finally {
     cancelAnimationFrame(frame);
