@@ -49,9 +49,10 @@ const path=require('node:path');
   await page.getByRole('button',{name:'Remove photo'}).click();
   await page.getByLabel('Video shape').selectOption('16:9');
   await page.getByLabel('Video length').selectOption('10');
-  const previous=await page.getByRole('link',{name:'Download preview'}).getAttribute('href');
+  // Old output is intentionally hidden after editing the photo, length or shape.
+  assert.equal(await link.count(),0);
   await page.getByRole('button',{name:'Create free motion preview'}).click();
-  await page.waitForFunction(old=>{const link=document.querySelector('a[download^="BrandNMotion-preview"]');return link&&link.getAttribute('href')!==old;},previous,{timeout:90000});
+  await link.waitFor({timeout:90000});
   const long=await page.locator('video').first().evaluate(inspect);
   assert.equal(long.w,1280);assert.equal(long.h,720);
   assert.ok(Math.abs(long.duration-10)<=0.1,'10s preview exported '+long.duration+' seconds');

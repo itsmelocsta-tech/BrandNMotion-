@@ -20,3 +20,9 @@ Owner email: itsmelocsta@gmail.com. The production app is deliberately fail-clos
 
 `npm ci --prefix frontend`; `npm run build --prefix frontend`; `node --test frontend/*.test.mjs backend/*.test.mjs production/*.test.mjs`.
 Start Vite, then `node tests/live-integration-browser.cjs` and `node tests/local-media-browser.cjs` (both use a mocked session only for browser QA, while owner.test.mjs verifies signed-token checks and zero outbound paid requests). No real production login or provider generation is simulated as a successful live test.
+
+## Director workflow (offline)
+- Supply an idea or short TXT script/lyrics, optional reference photo, style, identity lock, CTA and manual location. An uploaded audio file is decoded on-device for duration and relative energy only; no lyric recognition, genre inference or semantic AI service is used.
+- Choose one of three contextual, rule-based creative directions. Approve the timed storyboard after editing each shot. Fifteen-second commercials use a 3/4/5/3-second structure with a closing CTA. Changing inputs or shot instructions requires reapproval; original media must be reattached after reload.
+- Render the approved full storyboard or selected shot as timestamped visual planning cards with the actual edited instructions and reference photo. These are motion previews, not AI-generated scenes. A copy-ready Kling package is downloadable; external providers stay blocked.
+- Add a full storyboard preview or individual rendered shots to the local editor, optionally use the analyzed source audio as soundtrack, order clips, blend and export. The final edit runtime depends on actual clip lengths and blend settings. The user must review output before using it as a commercial. No paid services were activated.

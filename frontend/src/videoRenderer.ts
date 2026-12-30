@@ -1,9 +1,11 @@
 import {canvasSize,videoMime} from "./mediaFormat";
 import {previewTimeline,PREVIEW_FPS,PREVIEW_TOLERANCE,startRecorder,verifyVideoFile,verifyPlayableVideo,normalizeSilentPreview} from "./videoTiming";
-export type RenderOptions = { prompt: string; duration?: number; aspectRatio?:string; reference?:File|null; onProgress?: (value: number) => void };
+import {segmentAt, type PreviewSegment} from "./storyboardPreview";
+export type RenderOptions = { segments?:PreviewSegment[]; prompt: string; duration?: number; aspectRatio?:string; reference?:File|null; onProgress?: (value: number) => void };
 
-export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", reference, onProgress }: RenderOptions): Promise<Blob> {
+export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", reference, segments, onProgress }: RenderOptions): Promise<Blob> {
   const timeline=previewTimeline(duration);
+  if(segments?.length&&Math.abs(segments.reduce((n,s)=>n+s.seconds,0)-duration)>0.001)throw new Error("Storyboard runtime does not match preview length.");
   const canvas = document.createElement("canvas");
   [canvas.width,canvas.height] = canvasSize(aspectRatio);
   let photo:ImageBitmap|undefined;
@@ -15,15 +17,18 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
   if (!captions.length) captions.push("BrandNMotion Studio");
   const draw = (elapsed: number) => {
     const t = Math.min(1, elapsed / (duration * 1000));
+    const shot=segments?.length?segmentAt(segments,elapsed/1000):undefined;
+    const local=shot?shot.elapsed/shot.segment.seconds:t;
     const w = canvas.width, h = canvas.height;
-    const hue = (215 + 110 * t) % 360;
+    const hue = shot?(242+shot.index*29)%360:(215 + 110 * t) % 360;
     const bg = ctx.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, "hsl(" + hue + ",65%,8%)");
     bg.addColorStop(1, "hsl(" + ((hue + 75) % 360) + ",70%,23%)");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     if(photo){
-      const scale=Math.max(w/photo.width,h/photo.height)*(1+0.12*t);
+      const factor=shot?.segment.motion==="close"?1.22:shot?.segment.motion==="medium"?1.08:1;
+      const scale=Math.max(w/photo.width,h/photo.height)*factor*(1+0.08*local);
       const iw=photo.width*scale, ih=photo.height*scale;
       ctx.drawImage(photo,(w-iw)/2,(h-ih)/2,iw,ih);
       ctx.fillStyle="rgba(0,0,0,.35)";ctx.fillRect(0,0,w,h);
@@ -43,16 +48,28 @@ export async function renderVideo({ prompt, duration = 12, aspectRatio="16:9", r
     ctx.shadowColor = "#67e8f9";
     ctx.shadowBlur = 22;
     ctx.font = "bold 70px sans-serif";
-    ctx.fillText("BRANDNMOTION", w / 2, h*.22, w*.9);
+    ctx.fillText(shot?"SHOT "+String(shot.segment.id).padStart(2,"0")+" · "+shot.segment.seconds+"s":"BRANDNMOTION", w / 2, h*.17, w*.9);
     ctx.shadowBlur = 0;
     const scene = Math.min(captions.length - 1, Math.floor(t * captions.length));
-    const caption = captions[scene].toUpperCase();
-    ctx.font = "bold 46px sans-serif";
-    const segments = caption.match(/.{1,35}(?:\s|$)/g) || [caption];
-    segments.slice(0, 3).forEach((line, i) => ctx.fillText(line.trim(), w / 2, h*.48 + i * 62, w*.88));
+    const caption = shot?shot.segment.text:captions[scene].toUpperCase();
+    // Show the editable shot prompt itself. Break into readable lines instead of scaling a full paragraph.
+    const wordsOnCard=caption.trim().split(/\s+/);
+    const fontSize=shot?Math.round(Math.min(w*.055,h*.055,42)):46;
+    ctx.font = "bold "+fontSize+"px sans-serif";
+    const lines:string[]=[];let line="";
+    for(const word of wordsOnCard){
+      const next=line?line+" "+word:word;
+      if(ctx.measureText(next).width>w*.82&&line){lines.push(line);line=word;}else line=next;
+      if(lines.length>=5)break;
+    }
+    if(line&&lines.length<5)lines.push(line);
+    if(shot && wordsOnCard.join(" ").length>lines.join(" ").length)lines[lines.length-1]=lines[lines.length-1].replace(/[., ]*$/,"")+"…";
+    if(shot){ctx.fillStyle="rgba(0,0,0,.62)";ctx.fillRect(w*.055,h*.31,w*.89,h*.43);ctx.fillStyle="#fff";}
+    lines.forEach((value,i)=>ctx.fillText(value,w/2,h*.38+i*fontSize*1.28,w*.82));
+    if(shot?.segment.caption){ctx.fillStyle="#fff";ctx.font="bold "+Math.round(fontSize*.85)+"px sans-serif";ctx.fillText(shot.segment.caption,w/2,h*.8,w*.85);}
     ctx.fillStyle = "#a5f3fc";
     ctx.font = "26px sans-serif";
-    ctx.fillText("CINEMATIC MOTION PREVIEW", w / 2, h*.87, w*.9);
+    ctx.fillText(shot?"STORYBOARD PREVIEW — NOT GENERATED FOOTAGE":"CINEMATIC MOTION PREVIEW", w / 2, h*.91, w*.9);
     ctx.fillStyle = "#22d3ee";
     ctx.fillRect(0, h - 9, w * t, 9);
   };
