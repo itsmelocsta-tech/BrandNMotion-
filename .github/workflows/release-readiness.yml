@@ -1,0 +1,31 @@
+name: BrandNMotion release readiness
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-readiness-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  owner-zero-spend-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --prefix frontend --no-audit --no-fund
+      - run: npm run build --prefix frontend
+      - run: node --test frontend/*.test.mjs backend/*.test.mjs production/*.test.mjs tests/monitor-release.test.mjs
+      - run: cd frontend && npx playwright install --with-deps chromium
+      - name: Test owner gate, local voice and saved plan
+        run: |
+          npm run dev --prefix frontend -- --host 127.0.0.1 >/tmp/bnm-release-vite.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:5173/ >/dev/null && break; sleep 1; done
+          node tests/release-voice-browser.cjs

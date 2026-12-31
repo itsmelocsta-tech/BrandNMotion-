@@ -212,3 +212,6 @@
 .preview-plan{display:grid;gap:10px;margin:0 0 14px}
 .preview-plan .field{margin:0}
 .shot-card strong,.plan-summary p{overflow-wrap:anywhere}
+.voice-tools{display:grid;gap:6px;margin:12px 0;min-width:0}
+.voice-tools .action-row{display:flex;flex-wrap:wrap;gap:8px}
+.voice-tools p{margin:0}

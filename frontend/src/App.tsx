@@ -7,6 +7,7 @@ import { type Production } from './productionController';
 import { analyzeAudio } from './audioProfile';
 import { storyboardSegments, providerPromptPackage } from './storyboardPreview';
 import { DRAFT_KEY, DURATIONS, defaults, parseDraft, validPlan, type Draft, type Stage } from './studioDraft';
+import VoiceTools from './VoiceTools';
 import './App.css';
 
 const choices = [
@@ -207,6 +208,7 @@ export default function App(){
           <div className="stage-heading"><h2 ref={heading} tabIndex={-1}>What do you want to make?</h2><p>Choose a video type, describe your idea, and we'll turn it into a shot plan.</p></div>
           <fieldset className="choice-grid"><legend className="sr-only">What do you want to create?</legend>{choices.map(item=><label className={'choice '+(workflow===item.id?'chosen':'')} key={item.id}><input type="radio" name="workflow" value={item.id} checked={workflow===item.id} onChange={()=>invalidatePlan({workflow:item.id})}/><item.icon size={23} aria-hidden="true"/><strong>{item.title}</strong><small>{item.description}</small>{workflow===item.id&&<Check className="choice-check" size={16} aria-hidden="true"/>}</label>)}</fieldset>
           <section className="panel idea-panel" aria-labelledby="idea-question"><div className="field"><label id="idea-question" htmlFor="brief">{choice.question}</label><p className="hint" id="brief-hint">{choice.hint}</p><textarea id="brief" aria-label="Production brief" aria-describedby="brief-hint" rows={5} maxLength={3000} value={prompt} placeholder="Describe your idea in your own words..." onChange={e=>invalidatePlan({prompt:e.target.value})}/></div>
+            <VoiceTools text={prompt} disabled={busy} onRecording={file=>void chooseSourceAudio(file)}/>
             <div className="examples"><span>Need an idea? {prompt.trim()?'Add an example:':'Use an example:'}</span>{choice.examples.map(example=><button type="button" key={example} onClick={()=>invalidatePlan({prompt:(prompt.trim()?prompt.trim()+'\n'+example:example).slice(0,3000)})}>{example} <Plus size={14} aria-hidden="true"/></button>)}</div>
             <div className="two-fields">{lengthField}{formatField}</div>
             <Disclosure title="Add reference files (optional)" open={reference||referenceName?true:undefined}>
